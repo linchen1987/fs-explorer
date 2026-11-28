@@ -14,6 +14,46 @@ export interface FileSearchResult {
   total: number
 }
 
+export interface FileSearchOptions {
+  /** 逗号或换行分隔的 glob；留空表示不限制。 */
+  include: string
+  /** 在默认排除项之外追加的 glob。 */
+  exclude: string
+  respectGitignore: boolean
+  useDefaultExcludes: boolean
+  limit: number
+}
+
+export interface ContentSearchOptions extends FileSearchOptions {
+  matchCase: boolean
+  wholeWord: boolean
+  useRegex: boolean
+}
+
+export interface ContentSearchMatch {
+  lineNumber: number
+  /** 1-based UTF-16 列号，可直接用于 Monaco。 */
+  column: number
+  lineText: string
+  /** 相对裁剪后 lineText 的 UTF-16 偏移，可直接用于 String.slice。 */
+  matchStart: number
+  matchEnd: number
+}
+
+export interface ContentSearchFile {
+  path: string
+  matches: ContentSearchMatch[]
+  totalMatches: number
+}
+
+export interface ContentSearchResult {
+  files: ContentSearchFile[]
+  totalFiles: number
+  totalMatches: number
+  truncated: boolean
+  durationMs: number
+}
+
 /**
  * 只计算一个目录的直接子节点，避免为大仓库预先构造完整文件树。
  * Git 返回的路径已排序；同一组内保持该顺序，目录统一排在文件前。

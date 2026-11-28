@@ -82,6 +82,7 @@ export function MainArea() {
     ids: [MODULES[0].id],
   })
   const openFileRequest = useFileNavigationStore((s) => s.request)
+  const openSearch = useFileNavigationStore((s) => s.openSearch)
   const repo = project?.path ?? null
   const isGitRepo = project?.isGitRepo ?? true
   const activeModule = isGitRepo ? active : "files"
@@ -115,6 +116,23 @@ export function MainArea() {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      const command = event.metaKey || event.ctrlKey
+      if (command && !event.altKey && !event.repeat) {
+        const key = event.key.toLowerCase()
+        const searchMode = key === "p" && !event.shiftKey
+          ? "files" as const
+          : key === "f" && event.shiftKey
+            ? "content" as const
+            : null
+        if (searchMode && repo) {
+          event.preventDefault()
+          event.stopPropagation()
+          openSearch(repo, searchMode)
+          activateModule("files")
+          return
+        }
+      }
+
       if (
         (event.code === "Backquote" || event.key.toLowerCase() === "j")
         && !event.altKey
@@ -142,7 +160,7 @@ export function MainArea() {
     // 使用捕获阶段，确保编辑器获得焦点时也能响应快捷键。
     window.addEventListener("keydown", handleKeyDown, true)
     return () => window.removeEventListener("keydown", handleKeyDown, true)
-  }, [handleToggleTerminal, refresh])
+  }, [activateModule, handleToggleTerminal, openSearch, refresh, repo])
 
   if (!project) {
     return (

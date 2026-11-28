@@ -1,5 +1,6 @@
 //! 暴露给前端的 Tauri commands（薄封装，逻辑都在 files/git/state/terminal 模块中）。
 
+use crate::search::{SearchKind, SearchOptions, SearchState};
 use crate::state::{AppState, Project, now_rfc3339};
 use crate::terminal::TerminalState;
 use std::collections::HashSet;
@@ -166,13 +167,34 @@ pub async fn list_project_directory(
 
 #[tauri::command]
 pub async fn search_project_files(
+    state: State<'_, SearchState>,
     repo: String,
     query: String,
-    limit: usize,
+    request_id: u64,
+    options: Option<SearchOptions>,
 ) -> Result<crate::files::FileSearchResult, String> {
-    tauri::async_runtime::spawn_blocking(move || crate::files::search_files(&repo, &query, limit))
-        .await
-        .map_err(|e| format!("搜索项目文件任务失败: {e}"))?
+    let token = state.begin(&repo, SearchKind::Files, request_id);
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::search::search_files(&repo, &query, &options.unwrap_or_default(), &token)
+    })
+    .await
+    .map_err(|e| format!("搜索项目文件任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn search_project_content(
+    state: State<'_, SearchState>,
+    repo: String,
+    query: String,
+    request_id: u64,
+    options: Option<SearchOptions>,
+) -> Result<crate::search::ContentSearchResult, String> {
+    let token = state.begin(&repo, SearchKind::Content, request_id);
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::search::search_content(&repo, &query, &options.unwrap_or_default(), &token)
+    })
+    .await
+    .map_err(|e| format!("搜索项目内容任务失败: {e}"))?
 }
 
 #[tauri::command]

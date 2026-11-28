@@ -267,71 +267,15 @@ pub fn list_directory(repo: &str, parent: &str, limit: usize) -> Result<FileTree
     })
 }
 
-/// 主动筛选时才遍历工作区；后端只向前端传输需要渲染的结果。
+/// 旧 Rust 测试保留不过滤 ignore/常见产物的语义；Tauri 命令使用 search 模块的完整选项。
+#[cfg(test)]
 pub fn search_files(repo: &str, query: &str, limit: usize) -> Result<FileSearchResult, String> {
-    let normalized = query.trim().to_lowercase();
-    if normalized.is_empty() {
-        return Ok(FileSearchResult {
-            paths: Vec::new(),
-            total: 0,
-        });
-    }
-
-    let root = repo_root(repo)?;
-    let mut pending = vec![root.clone()];
-    let mut matches = Vec::new();
-    let mut total = 0;
-
-    while let Some(directory) = pending.pop() {
-        let mut entries = fs::read_dir(&directory)
-            .map_err(|e| format!("无法搜索目录 {}: {e}", directory.display()))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("无法读取搜索结果: {e}"))?;
-        entries.sort_unstable_by_key(|entry| entry.file_name());
-
-        for entry in entries.iter().rev() {
-            let name = entry.file_name();
-            if name.to_string_lossy().eq_ignore_ascii_case(".git") {
-                continue;
-            }
-            let file_type = entry
-                .file_type()
-                .map_err(|e| format!("无法读取文件类型 {}: {e}", entry.path().display()))?;
-            if file_type.is_dir() {
-                pending.push(entry.path());
-            }
-        }
-
-        for entry in entries {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.eq_ignore_ascii_case(".git") {
-                continue;
-            }
-            let file_type = entry
-                .file_type()
-                .map_err(|e| format!("无法读取文件类型 {}: {e}", entry.path().display()))?;
-            if file_type.is_dir() {
-                continue;
-            }
-            let path = entry
-                .path()
-                .strip_prefix(&root)
-                .map_err(|e| format!("无法解析文件路径 {}: {e}", entry.path().display()))?
-                .to_string_lossy()
-                .replace('\\', "/");
-            if path.to_lowercase().contains(&normalized) {
-                total += 1;
-                if matches.len() < limit {
-                    matches.push(path);
-                }
-            }
-        }
-    }
-
-    Ok(FileSearchResult {
-        paths: matches,
-        total,
-    })
+    crate::search::search_files(
+        repo,
+        query,
+        &crate::search::SearchOptions::legacy(limit),
+        &crate::search::SearchToken::default(),
+    )
 }
 
 fn display_parent(parent: &str) -> &str {
@@ -445,7 +389,7 @@ pub fn delete_path(repo: &str, path: &str) -> Result<(), String> {
     fs::remove_file(&full_path).map_err(|e| format!("删除文件失败 {path}: {e}"))
 }
 
-fn repo_root(repo: &str) -> Result<PathBuf, String> {
+pub(crate) fn repo_root(repo: &str) -> Result<PathBuf, String> {
     let root = fs::canonicalize(repo).map_err(|e| format!("无法访问仓库 {repo}: {e}"))?;
     if !root.is_dir() {
         return Err(format!("仓库路径不是目录: {repo}"));

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react"
 import type { ProjectFileContent } from "@fs-explorer/core"
 import { FileWarning } from "lucide-react"
 import { CenterHint } from "@/components/CenterHint"
+import type { FileRevealLocation } from "./file-location"
 import { formatFileSize } from "./file-size"
 
 const CodeEditor = lazy(() =>
@@ -48,6 +49,7 @@ interface TextFileContentProps {
   text: string
   readOnly: boolean
   mode: FileViewMode
+  revealLocation?: FileRevealLocation | null
   onChange?: (value: string) => void
   onOpenFile: (path: string) => void
 }
@@ -58,6 +60,7 @@ function TextFileContent({
   text,
   readOnly,
   mode,
+  revealLocation,
   onChange,
   onOpenFile,
 }: TextFileContentProps) {
@@ -81,6 +84,7 @@ function TextFileContent({
               path={file.path}
               value={text}
               readOnly={readOnly}
+              revealLocation={revealLocation}
               onChange={onChange}
             />
           </Suspense>
@@ -102,6 +106,7 @@ interface FileContentViewProps {
   text: string
   readOnly?: boolean
   mode: FileViewMode
+  revealLocation?: FileRevealLocation | null
   onChange?: (value: string) => void
   onOpenFile?: (path: string) => void
 }
@@ -112,6 +117,7 @@ export function FileContentView({
   text,
   readOnly = false,
   mode,
+  revealLocation = null,
   onChange,
   onOpenFile = () => {},
 }: FileContentViewProps) {
@@ -160,6 +166,7 @@ export function FileContentView({
       text={text}
       readOnly={readOnly}
       mode={mode}
+      revealLocation={revealLocation}
       onChange={onChange}
       onOpenFile={onOpenFile}
     />

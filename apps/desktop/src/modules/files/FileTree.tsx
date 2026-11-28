@@ -5,25 +5,17 @@ import {
   Calculator,
   ChevronRight,
   Copy,
-  File,
-  FileCode2,
-  FileText,
-  Film,
   HardDrive,
-  Image,
   Link2,
   LoaderCircle,
   RefreshCw,
-  Search,
   Trash2,
-  X,
 } from "lucide-react"
-import type { FileSearchResult, FileTreeNode } from "@fs-explorer/core"
+import type { ContentSearchMatch, FileTreeNode } from "@fs-explorer/core"
 import { errText, useAsync } from "@/lib/async"
 import { ipc } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -32,33 +24,13 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import { StatusBadge } from "@/components/StatusBadge"
+import { FileSearchPanel } from "./FileSearchPanel"
+import { FileTypeIcon } from "./FileTypeIcon"
 import { exactFileSize, formatFileSize } from "./file-size"
 import { useFileSizes } from "./useFileSizes"
 import { useFileTreeCopy } from "./useFileTreeCopy"
 
 const PAGE_SIZE = 200
-const SEARCH_DEBOUNCE_MS = 300
-const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"])
-const VIDEO_EXTENSIONS = new Set(["mp4", "webm", "mov", "m4v", "ogv", "ogg"])
-const CODE_EXTENSIONS = new Set([
-  "c", "cc", "cpp", "css", "go", "h", "hpp", "html", "java", "js", "jsx",
-  "json", "kt", "php", "py", "rb", "rs", "sh", "sql", "svg", "ts", "tsx",
-  "vue", "xml", "yaml", "yml",
-])
-
-function extension(path: string) {
-  return path.split(".").pop()?.toLocaleLowerCase() ?? ""
-}
-
-function FileTypeIcon({ path }: { path: string }) {
-  const ext = extension(path)
-  const className = "size-3.5 shrink-0 text-muted-foreground"
-  if (IMAGE_EXTENSIONS.has(ext)) return <Image className={className} />
-  if (VIDEO_EXTENSIONS.has(ext)) return <Film className={className} />
-  if (CODE_EXTENSIONS.has(ext)) return <FileCode2 className={className} />
-  if (ext === "md" || ext === "txt") return <FileText className={className} />
-  return <File className={className} />
-}
 
 interface TreeViewProps {
   repo: string
@@ -287,60 +259,38 @@ function DirectoryNodes({
 interface FileTreeProps {
   repo: string
   revision: number
+  active: boolean
   selectedPath: string | null
   conflictedPaths: ReadonlySet<string>
   onSelect: (path: string) => void
+  onOpenMatch: (path: string, match: ContentSearchMatch) => void
   onRefresh: () => void
   onPathDeleted: (path: string, kind: FileTreeNode["kind"]) => void
-}
-
-interface SearchResponse {
-  query: string
-  result: FileSearchResult
 }
 
 export function FileTree({
   repo,
   revision,
+  active,
   selectedPath,
   conflictedPaths,
   onSelect,
+  onOpenMatch,
   onRefresh,
   onPathDeleted,
 }: FileTreeProps) {
-  const [query, setQuery] = useState("")
-  const [debouncedQuery, setDebouncedQuery] = useState("")
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [rootLoading, setRootLoading] = useState(true)
+  const [searchLoading, setSearchLoading] = useState(false)
   const [deletingPath, setDeletingPath] = useState<string | null>(null)
   const deleteGeneration = useRef(0)
   const { sizes, measurePath, isMeasuring } = useFileSizes(repo, revision)
-  const normalizedQuery = query.trim()
-  const searching = normalizedQuery.length > 0
 
   useEffect(() => {
     deleteGeneration.current += 1
     setDeletingPath(null)
     return () => { deleteGeneration.current += 1 }
   }, [repo])
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedQuery(query), SEARCH_DEBOUNCE_MS)
-    return () => window.clearTimeout(timer)
-  }, [query])
-
-  const search = useAsync<SearchResponse | null>(() => {
-    const currentQuery = debouncedQuery.trim()
-    if (!currentQuery) return Promise.resolve(null)
-    return ipc.searchProjectFiles(repo, currentQuery, PAGE_SIZE).then((result) => ({
-      query: currentQuery,
-      result,
-    }))
-  }, [repo, debouncedQuery, revision])
-  const currentSearch = search.data?.query === normalizedQuery ? search.data.result : null
-  const searchWaiting = searching && !search.error && (
-    debouncedQuery.trim() !== normalizedQuery || search.loading || !currentSearch
-  )
 
   function toggle(path: string) {
     setExpanded((current) => {
@@ -443,70 +393,22 @@ export function FileTree({
             title="刷新文件列表"
             onClick={onRefresh}
           >
-            <RefreshCw className={cn((rootLoading || (searching && search.loading)) && "animate-spin")} />
+            <RefreshCw className={cn((rootLoading || searchLoading) && "animate-spin")} />
             <span className="sr-only">刷新文件列表</span>
           </Button>
         </div>
       </div>
-      <div className="relative shrink-0 border-b p-2.5">
-        <Search className="pointer-events-none absolute top-1/2 left-5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="搜索文件"
-          className="h-9 pr-9 pl-9 text-sm"
-          aria-label="搜索文件"
-        />
-        {query && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="absolute top-1/2 right-3 -translate-y-1/2"
-            title="清除搜索"
-            onClick={() => setQuery("")}
-          >
-            <X />
-            <span className="sr-only">清除搜索</span>
-          </Button>
-        )}
-      </div>
-      <div
-        ref={treeRef}
-        className="min-h-0 flex-1 overflow-auto py-1"
-        aria-busy={searchWaiting}
-        onKeyDown={handleTreeKeyDown}
-      >
-        {searching ? (
-          searchWaiting ? (
-            <p className="px-3 py-6 text-center text-xs text-muted-foreground">正在搜索文件…</p>
-          ) : search.error ? (
-            <div className="px-3 py-6 text-center text-xs text-muted-foreground">
-              <p className="text-destructive">搜索失败</p>
-              <p className="mt-1 break-all">{search.error}</p>
-              <button type="button" className="mt-2 underline hover:text-foreground" onClick={search.reload}>
-                重试
-              </button>
-            </div>
-          ) : currentSearch && currentSearch.total > 0 ? (
-            <>
-              {currentSearch.paths.map((path) => (
-                <TreeNode
-                  key={path}
-                  node={{ name: path, path, kind: "file" }}
-                  depth={0}
-                  {...treeProps}
-                />
-              ))}
-              <p className="px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-                共 {currentSearch.total} 个匹配文件
-                {currentSearch.total > currentSearch.paths.length &&
-                  `，仅显示前 ${currentSearch.paths.length} 个，请继续输入以缩小范围。`}
-              </p>
-            </>
-          ) : (
-            <p className="px-3 py-6 text-center text-xs text-muted-foreground">没有匹配的文件</p>
-          )
-        ) : (
+      <FileSearchPanel
+        repo={repo}
+        revision={revision}
+        active={active}
+        selectedPath={selectedPath}
+        treeRef={treeRef}
+        onTreeKeyDown={handleTreeKeyDown}
+        onSelect={onSelect}
+        onOpenMatch={onOpenMatch}
+        onLoadingChange={setSearchLoading}
+        tree={(
           <DirectoryNodes
             parentPath=""
             depth={0}
@@ -514,7 +416,7 @@ export function FileTree({
             {...treeProps}
           />
         )}
-      </div>
+      />
     </div>
   )
 }

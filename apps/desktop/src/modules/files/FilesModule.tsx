@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import type { ContentSearchMatch } from "@fs-explorer/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { confirm } from "@tauri-apps/plugin-dialog"
 import { toast } from "sonner"
@@ -27,9 +28,10 @@ import { FileTree } from "./FileTree"
 import { isMarkdown, isSvg, type FileViewMode } from "./FileContentView"
 import { FileViewer } from "./FileViewer"
 import { EMPTY_FILE_HISTORY, moveFileHistory, pushFileHistory, removeDeletedPath } from "./file-history"
+import type { FileRevealLocation } from "./file-location"
 
 type PendingAction =
-  | { type: "select"; path: string }
+  | { type: "select"; path: string; match?: ContentSearchMatch }
   | { type: "history"; index: number }
 
 export function FilesModule({ project, active }: ModuleProps) {
@@ -39,6 +41,8 @@ export function FilesModule({ project, active }: ModuleProps) {
   const [history, setHistory] = useState(EMPTY_FILE_HISTORY)
   const selectedPath = history.paths[history.index] ?? null
   const [mode, setMode] = useState<FileViewMode>("code")
+  const [revealLocation, setRevealLocation] = useState<FileRevealLocation | null>(null)
+  const revealRequestId = useRef(0)
   const [original, setOriginal] = useState("")
   const [draft, setDraft] = useState<string | null>(null)
   const [savedTextSize, setSavedTextSize] = useState<number | null>(null)
@@ -152,9 +156,22 @@ export function FilesModule({ project, active }: ModuleProps) {
     setMode(isMarkdown(path) || isSvg(path) ? "preview" : "code")
   }
 
-  function activateSelection(path: string) {
+  function revealMatch(path: string, match: ContentSearchMatch) {
+    setMode("code")
+    setRevealLocation({
+      path,
+      lineNumber: match.lineNumber,
+      column: match.column,
+      endColumn: match.column + match.matchEnd - match.matchStart,
+      requestId: ++revealRequestId.current,
+    })
+  }
+
+  function activateSelection(path: string, match?: ContentSearchMatch) {
     setHistory((current) => pushFileHistory(current, path))
     resetViewer(path)
+    if (match) revealMatch(path, match)
+    else setRevealLocation(null)
   }
 
   function activateHistory(index: number) {
@@ -162,12 +179,17 @@ export function FilesModule({ project, active }: ModuleProps) {
     if (!path) return
     setHistory((current) => moveFileHistory(current, index - current.index))
     resetViewer(path)
+    setRevealLocation(null)
   }
 
-  function selectFile(path: string) {
-    if (!path || path === selectedPath || saving) return
-    if (dirty) setPending({ type: "select", path })
-    else activateSelection(path)
+  function selectFile(path: string, match?: ContentSearchMatch) {
+    if (!path || saving) return
+    if (path === selectedPath) {
+      if (match) revealMatch(path, match)
+      return
+    }
+    if (dirty) setPending({ type: "select", path, match })
+    else activateSelection(path, match)
   }
 
   function goHistory(offset: number) {
@@ -187,7 +209,7 @@ export function FilesModule({ project, active }: ModuleProps) {
     const action = pending
     setPending(null)
     if (!action) return
-    if (action.type === "select") activateSelection(action.path)
+    if (action.type === "select") activateSelection(action.path, action.match)
     else activateHistory(action.index)
   }
 
@@ -236,9 +258,11 @@ export function FilesModule({ project, active }: ModuleProps) {
           <FileTree
             repo={repo}
             revision={filesRevision}
+            active={active}
             selectedPath={selectedPath}
             conflictedPaths={conflictedPaths}
             onSelect={selectFile}
+            onOpenMatch={selectFile}
             onRefresh={() => setFilesRevision((current) => current + 1)}
             onPathDeleted={handlePathDeleted}
           />
@@ -256,6 +280,7 @@ export function FilesModule({ project, active }: ModuleProps) {
             dirty={dirty}
             saving={saving}
             mode={mode}
+            revealLocation={revealLocation}
             onModeChange={setMode}
             onChange={setDraft}
             onOpenFile={selectFile}

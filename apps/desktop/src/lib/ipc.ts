@@ -7,6 +7,9 @@ import type {
   BranchList,
   CommitChanges,
   CompareResult,
+  ContentSearchOptions,
+  ContentSearchResult,
+  FileSearchOptions,
   FileSearchResult,
   FileTreePage,
   HistoryPage,
@@ -53,8 +56,18 @@ export const ipc = {
   reorderProjects: (paths: string[]) => invoke<void>("reorder_projects", { paths }),
 
   listProjectDirectory,
-  searchProjectFiles: (repo: string, query: string, limit: number) =>
-    invoke<FileSearchResult>("search_project_files", { repo, query, limit }),
+  searchProjectFiles: (
+    repo: string,
+    query: string,
+    requestId: number,
+    options: FileSearchOptions,
+  ) => invoke<FileSearchResult>("search_project_files", { repo, query, requestId, options }),
+  searchProjectContent: (
+    repo: string,
+    query: string,
+    requestId: number,
+    options: ContentSearchOptions,
+  ) => invoke<ContentSearchResult>("search_project_content", { repo, query, requestId, options }),
   getProjectPathSize: (repo: string, path: string) =>
     invoke<ProjectPathSize>("get_project_path_size", { repo, path }),
   readProjectFile: (repo: string, path: string) =>

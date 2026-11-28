@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react"
 import { useTheme } from "next-themes"
+import type { FileRevealLocation } from "./file-location"
 import { languageForPath, monaco, monacoTheme } from "./monaco"
 
 interface CodeEditorProps {
   path: string
   value: string
   readOnly?: boolean
+  revealLocation?: FileRevealLocation | null
   onChange?: (value: string) => void
 }
 
@@ -14,6 +16,7 @@ export function CodeEditor({
   path,
   value,
   readOnly = false,
+  revealLocation = null,
   onChange,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null)
@@ -87,6 +90,25 @@ export function CodeEditor({
       applyingValueRef.current = false
     }
   }, [value])
+
+  useEffect(() => {
+    const editor = editorRef.current
+    const model = editor?.getModel()
+    if (!editor || !model || !revealLocation || revealLocation.path !== path) return
+    const lineNumber = Math.max(1, Math.min(revealLocation.lineNumber, model.getLineCount()))
+    const maxColumn = model.getLineMaxColumn(lineNumber)
+    const column = Math.max(1, Math.min(revealLocation.column, maxColumn))
+    const endColumn = Math.max(column, Math.min(revealLocation.endColumn, maxColumn))
+    const range = {
+      startLineNumber: lineNumber,
+      startColumn: column,
+      endLineNumber: lineNumber,
+      endColumn,
+    }
+    editor.setSelection(range)
+    editor.revealRangeInCenter(range)
+    editor.focus()
+  }, [path, revealLocation])
 
   return <div ref={hostRef} className="h-full min-h-0 overflow-hidden bg-background" />
 }

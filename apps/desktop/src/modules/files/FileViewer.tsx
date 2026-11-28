@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { FileContentView, isMarkdown, isSvg, type FileViewMode } from "./FileContentView"
+import type { FileRevealLocation } from "./file-location"
 import { formatFileSize } from "./file-size"
 
 interface FileViewerProps {
@@ -21,6 +22,7 @@ interface FileViewerProps {
   dirty: boolean
   saving: boolean
   mode: FileViewMode
+  revealLocation?: FileRevealLocation | null
   onModeChange: (mode: FileViewMode) => void
   onChange: (value: string) => void
   onOpenFile: (path: string) => void
@@ -41,6 +43,7 @@ export function FileViewer({
   dirty,
   saving,
   mode,
+  revealLocation = null,
   onModeChange,
   onChange,
   onOpenFile,
@@ -160,6 +163,7 @@ export function FileViewer({
             file={file}
             text={text}
             mode={mode}
+            revealLocation={revealLocation}
             onChange={onChange}
             onOpenFile={onOpenFile}
           />

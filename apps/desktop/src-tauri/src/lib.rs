@@ -2,9 +2,11 @@ mod clipboard;
 mod commands;
 mod files;
 mod git;
+mod search;
 mod state;
 mod terminal;
 
+use search::SearchState;
 use state::AppState;
 use tauri::Manager;
 use terminal::TerminalState;
@@ -33,6 +35,7 @@ pub fn run() {
                 }
             };
             app.manage(AppState::init_with_legacy(config_dir, legacy_config_dir));
+            app.manage(SearchState::default());
             app.manage(TerminalState::new());
             Ok(())
         })
@@ -46,6 +49,7 @@ pub fn run() {
             commands::reorder_projects,
             commands::list_project_directory,
             commands::search_project_files,
+            commands::search_project_content,
             commands::get_project_path_size,
             commands::read_project_file,
             commands::save_project_file,
