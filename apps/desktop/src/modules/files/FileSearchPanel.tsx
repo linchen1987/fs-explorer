@@ -144,11 +144,10 @@ export function FileSearchPanel({
     if (!active || searchRequest?.repo !== repo) return
     setMode(searchRequest.mode)
     consumeSearch(searchRequest.id)
-    const frame = window.requestAnimationFrame(() => {
-      inputRef.current?.focus()
-      inputRef.current?.select()
-    })
-    return () => window.cancelAnimationFrame(frame)
+    // 两种模式复用同一个输入框，无需等待下一帧；等待反而会被 consumeSearch
+    // 引发的 effect cleanup 取消，导致 Cmd+P 只切换页签却没有焦点。
+    inputRef.current?.focus()
+    inputRef.current?.select()
   }, [active, consumeSearch, repo, searchRequest])
 
   const options = useMemo<ContentSearchOptions>(() => ({

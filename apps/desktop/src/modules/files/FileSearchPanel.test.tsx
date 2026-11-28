@@ -137,6 +137,19 @@ describe("FileSearchPanel 文件搜索", () => {
     expect(container.textContent).toContain("second.ts")
     expect(container.textContent).not.toContain("first.ts")
   })
+
+  it("文件快捷键请求被消费后，下一帧仍聚焦输入框", async () => {
+    await act(async () => {
+      useFileNavigationStore.getState().openSearch("/repo", "files")
+    })
+    expect(useFileNavigationStore.getState().searchRequest).toBeNull()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20)
+    })
+    expect(input().getAttribute("aria-label")).toBe("搜索文件")
+    expect(document.activeElement).toBe(input())
+  })
 })
 
 describe("FileSearchPanel 内容搜索", () => {
