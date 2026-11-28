@@ -26,6 +26,7 @@ const MAX_CONTENT_BYTES_SCANNED: u64 = 512 * 1024 * 1024;
 const CONTEXT_BEFORE_BYTES: usize = 160;
 const CONTEXT_AFTER_BYTES: usize = 240;
 const MAX_VISIBLE_MATCH_BYTES: usize = 2_048;
+// 设置页会完整展示这些规则；修改时同步 frontend src/modules/files/search-config.ts。
 const DEFAULT_EXCLUDED_NAMES: &[&str] = &[
     ".git",
     "node_modules",

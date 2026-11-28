@@ -27,13 +27,12 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
+  Settings,
   Trash2,
 } from "lucide-react"
 import type { Project } from "@fs-explorer/core"
 import logoUrl from "@/assets/logo.svg"
 import { errText } from "@/lib/async"
-import { ipc } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
@@ -70,6 +69,7 @@ import {
 } from "@/components/ui/tooltip"
 import { ModeToggle } from "@/components/mode-toggle"
 import { useProjectsStore, type StatusResult } from "@/stores/projects"
+import { useSettingsStore } from "@/stores/settings"
 
 function StatusLine({ status }: { status: StatusResult }) {
   if ("err" in status) {
@@ -116,6 +116,7 @@ function ProjectListItem({
 }) {
   const selected = useProjectsStore((s) => s.selectedPath === project.path)
   const select = useProjectsStore((s) => s.select)
+  const closeSettings = useSettingsStore((s) => s.closeSettings)
   const status = useProjectsStore((s) => s.statuses[project.path])
   const {
     attributes,
@@ -133,7 +134,10 @@ function ProjectListItem({
       data-project-path={project.path}
       {...attributes}
       {...listeners}
-      onClick={() => select(project.path)}
+      onClick={() => {
+        closeSettings()
+        select(project.path)
+      }}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
         "group cursor-grab touch-none select-none rounded-lg px-2.5 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing",
@@ -197,8 +201,8 @@ export function Sidebar() {
   const rename = useProjectsStore((s) => s.rename)
   const reorder = useProjectsStore((s) => s.reorder)
   const refreshStatuses = useProjectsStore((s) => s.refreshStatuses)
-  const gitVersion = useProjectsStore((s) => s.gitVersion)
-  const gitVersionError = useProjectsStore((s) => s.gitVersionError)
+  const settingsOpen = useSettingsStore((s) => s.isOpen)
+  const toggleSettings = useSettingsStore((s) => s.toggleSettings)
   const [removing, setRemoving] = useState<Project | null>(null)
   const [renaming, setRenaming] = useState<Project | null>(null)
   const [renameInput, setRenameInput] = useState("")
@@ -276,14 +280,6 @@ export function Sidebar() {
     }
   }
 
-  async function handleRestart() {
-    try {
-      await ipc.restartApp()
-    } catch (e) {
-      toast.error("重启应用失败", { description: errText(e) })
-    }
-  }
-
   return (
     <aside className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
       <div className="flex h-13 shrink-0 items-center gap-2.5 px-4">
@@ -354,25 +350,23 @@ export function Sidebar() {
         </DndContext>
       </ScrollArea>
 
-      <div className="flex h-11 shrink-0 items-center gap-1.5 border-t border-sidebar-border px-3 text-xs text-muted-foreground">
+      <div className="flex h-11 shrink-0 items-center gap-1.5 border-t border-sidebar-border px-3">
         <ModeToggle />
-        <span
-          className="ml-1 min-w-0 flex-1 truncate"
-          title={gitVersionError ?? gitVersion ?? ""}
-        >
-          {gitVersionError ? (
-            <span className="text-destructive">git 不可用</span>
-          ) : (
-            gitVersion?.replace("git version ", "git ")
-          )}
-        </span>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="xs" onClick={handleRestart}>
-              <RotateCcw /> 重启
+            <Button
+              variant={settingsOpen ? "secondary" : "ghost"}
+              size="sm"
+              className="ml-auto"
+              onClick={toggleSettings}
+              aria-keyshortcuts="Meta+, Control+,"
+              aria-pressed={settingsOpen}
+            >
+              <Settings />
+              设置
             </Button>
           </TooltipTrigger>
-          <TooltipContent>关闭并重新打开应用</TooltipContent>
+          <TooltipContent>设置（⌘, / Ctrl+,）</TooltipContent>
         </Tooltip>
       </div>
 

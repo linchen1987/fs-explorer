@@ -24,8 +24,10 @@ import {
 } from "@/components/ui/tooltip"
 import { CenterHint } from "@/components/CenterHint"
 import { MODULES } from "@/modules/registry"
+import { SettingsPage } from "@/modules/settings/SettingsPage"
 import { useProjectsStore, useSelectedProject } from "@/stores/projects"
 import { useFileNavigationStore } from "@/stores/file-navigation"
+import { useSettingsStore } from "@/stores/settings"
 import { useTerminalStore } from "@/stores/terminal"
 
 function Welcome() {
@@ -77,6 +79,9 @@ export function MainArea() {
   const [active, setActive] = useState<string>(MODULES[0].id)
   const terminalOpen = useTerminalStore((s) => s.visible)
   const toggleTerminal = useTerminalStore((s) => s.toggle)
+  const settingsOpen = useSettingsStore((s) => s.isOpen)
+  const closeSettings = useSettingsStore((s) => s.closeSettings)
+  const toggleSettings = useSettingsStore((s) => s.toggleSettings)
   const [mounted, setMounted] = useState<{ repo: string | null; ids: string[] }>({
     repo: null,
     ids: [MODULES[0].id],
@@ -116,9 +121,22 @@ export function MainArea() {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      if (settingsOpen && event.key === "Escape" && !event.repeat) {
+        event.preventDefault()
+        event.stopPropagation()
+        closeSettings()
+        return
+      }
+
       const command = event.metaKey || event.ctrlKey
       if (command && !event.altKey && !event.repeat) {
         const key = event.key.toLowerCase()
+        if (key === "," && !event.shiftKey) {
+          event.preventDefault()
+          event.stopPropagation()
+          toggleSettings()
+          return
+        }
         const searchMode = key === "p" && !event.shiftKey
           ? "files" as const
           : key === "f" && event.shiftKey
@@ -127,6 +145,7 @@ export function MainArea() {
         if (searchMode && repo) {
           event.preventDefault()
           event.stopPropagation()
+          closeSettings()
           openSearch(repo, searchMode)
           activateModule("files")
           return
@@ -155,25 +174,20 @@ export function MainArea() {
 
       // 阻止 WebView 整页重载，只刷新当前项目的数据。
       event.preventDefault()
-      refresh()
+      if (!settingsOpen) refresh()
     }
     // 使用捕获阶段，确保编辑器获得焦点时也能响应快捷键。
     window.addEventListener("keydown", handleKeyDown, true)
     return () => window.removeEventListener("keydown", handleKeyDown, true)
-  }, [activateModule, handleToggleTerminal, openSearch, refresh, repo])
-
-  if (!project) {
-    return (
-      <div className="h-full bg-background">
-        <Welcome />
-      </div>
-    )
-  }
+  }, [activateModule, closeSettings, handleToggleTerminal, openSearch, refresh, repo, settingsOpen, toggleSettings])
 
   const mountedIds = mounted.repo === repo ? mounted.ids : [activeModule]
   const st = status && "ok" in status ? status.ok : null
-
-  return (
+  const content = !project ? (
+    <div className="h-full bg-background">
+      <Welcome />
+    </div>
+  ) : (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* 项目头部 */}
       <header className="flex h-13 shrink-0 items-center gap-2.5 border-b px-4">
@@ -280,13 +294,23 @@ export function MainArea() {
               {/* 切换项目时重挂载模块，避免旧仓库的异步数据和选择状态串入新仓库。 */}
               {mountedIds.includes(m.id) && (
                 <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-muted-foreground">正在加载模块…</div>}>
-                  <m.component key={project.path} project={project} active={activeModule === m.id} />
+                  <m.component key={project.path} project={project} active={!settingsOpen && activeModule === m.id} />
                 </Suspense>
               )}
             </TabsContent>
           ))}
         </Tabs>
       </div>
+    </div>
+  )
+
+  return (
+    <div className="h-full min-h-0 bg-background">
+      {/* 隐藏而非卸载工作区，保留文件草稿和各模块状态。 */}
+      <div className={cn("h-full min-h-0", settingsOpen && "hidden")}>
+        {content}
+      </div>
+      {settingsOpen && <SettingsPage />}
     </div>
   )
 }

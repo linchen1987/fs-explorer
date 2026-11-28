@@ -31,38 +31,21 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useFileNavigationStore, type FileSearchMode } from "@/stores/file-navigation"
 import { FileTypeIcon } from "./FileTypeIcon"
+import {
+  DEFAULT_SEARCH_PREFERENCES,
+  SEARCH_PREFERENCES_KEY,
+  CONTENT_RESULT_LIMIT,
+  FILE_RESULT_LIMIT,
+  type SearchPreferences,
+} from "./search-config"
 import { useProjectSearch } from "./useProjectSearch"
-
-const PREFERENCES_KEY = "fs-explorer:file-search-preferences:v1"
-const FILE_RESULT_LIMIT = 200
-const CONTENT_RESULT_LIMIT = 500
-
-interface SearchPreferences {
-  include: string
-  exclude: string
-  respectGitignore: boolean
-  useDefaultExcludes: boolean
-  matchCase: boolean
-  wholeWord: boolean
-  useRegex: boolean
-}
-
-const DEFAULT_PREFERENCES: SearchPreferences = {
-  include: "",
-  exclude: "",
-  respectGitignore: true,
-  useDefaultExcludes: true,
-  matchCase: false,
-  wholeWord: false,
-  useRegex: false,
-}
 
 function loadPreferences(): SearchPreferences {
   try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(PREFERENCES_KEY) ?? "null")
-    if (!value || typeof value !== "object") return DEFAULT_PREFERENCES
+    const value: unknown = JSON.parse(window.localStorage.getItem(SEARCH_PREFERENCES_KEY) ?? "null")
+    if (!value || typeof value !== "object") return DEFAULT_SEARCH_PREFERENCES
     const stored = value as Record<string, unknown>
-    const next = { ...DEFAULT_PREFERENCES }
+    const next = { ...DEFAULT_SEARCH_PREFERENCES }
     for (const key of ["include", "exclude"] as const) {
       if (typeof stored[key] === "string") next[key] = stored[key]
     }
@@ -71,7 +54,7 @@ function loadPreferences(): SearchPreferences {
     }
     return next
   } catch {
-    return DEFAULT_PREFERENCES
+    return DEFAULT_SEARCH_PREFERENCES
   }
 }
 
@@ -151,7 +134,7 @@ export function FileSearchPanel({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences))
+      window.localStorage.setItem(SEARCH_PREFERENCES_KEY, JSON.stringify(preferences))
     } catch {
       // 隐私模式或存储配额不足不影响当前搜索。
     }

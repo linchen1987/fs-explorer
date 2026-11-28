@@ -2,6 +2,7 @@ import type { Project } from "@fs-explorer/core"
 import { renderToString } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { useSettingsStore } from "@/stores/settings"
 import { MainArea } from "./MainArea"
 
 const mocks = vi.hoisted(() => ({
@@ -55,6 +56,7 @@ describe("MainArea 普通目录", () => {
   beforeEach(() => {
     mocks.project = project
     mocks.refreshStatus.mockReset()
+    useSettingsStore.setState({ isOpen: false, section: "general" })
   })
 
   it("禁用 Git 模块并激活文件模块", () => {

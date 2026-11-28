@@ -5,6 +5,7 @@ import type { Project } from "@fs-explorer/core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useProjectsStore } from "@/stores/projects"
+import { useSettingsStore } from "@/stores/settings"
 import { Sidebar } from "./Sidebar"
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -101,9 +102,11 @@ beforeEach(async () => {
     selectedPath: projects[0].path,
     statuses: {},
     statusLoading: {},
-    gitVersion: null,
+    gitVersion: "git version 2.51.0",
     gitVersionError: null,
+    gitVersionLoading: false,
   })
+  useSettingsStore.setState({ isOpen: false, section: "general" })
 
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const path = this.getAttribute("data-project-path")
@@ -126,6 +129,20 @@ afterEach(async () => {
   root = undefined
   container.remove()
   vi.restoreAllMocks()
+})
+
+describe("Sidebar 设置入口", () => {
+  it("底部不再展示 Git 版本，点击设置按钮打开设置", async () => {
+    expect(container.textContent).not.toContain("git version 2.51.0")
+    const settingsButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button"))
+      .find((button) => button.textContent === "设置")
+    expect(settingsButton, "缺少设置按钮").toBeDefined()
+
+    await click(settingsButton!)
+
+    expect(useSettingsStore.getState().isOpen).toBe(true)
+    expect(settingsButton!.getAttribute("aria-pressed")).toBe("true")
+  })
 })
 
 describe("Sidebar 项目排序", () => {

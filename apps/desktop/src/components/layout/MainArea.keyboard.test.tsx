@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Project } from "@fs-explorer/core"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useFileNavigationStore } from "@/stores/file-navigation"
+import { useSettingsStore } from "@/stores/settings"
 import { MainArea } from "./MainArea"
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -28,7 +29,7 @@ vi.mock("@/stores/projects", () => ({
 
 vi.mock("@/modules/registry", () => ({
   MODULES: [
-    { id: "worktree", title: "工作区", icon: () => null, component: () => <div>工作区模块</div>, requiresGit: true },
+    { id: "worktree", title: "工作区", icon: () => null, component: ({ active }: { active: boolean }) => <div data-active={active}>工作区模块</div>, requiresGit: true },
     { id: "files", title: "文件", icon: () => null, component: () => <div>文件模块</div>, requiresGit: false },
   ],
 }))
@@ -40,6 +41,7 @@ let root: Root
 
 beforeEach(async () => {
   useFileNavigationStore.setState({ searchRequest: null })
+  useSettingsStore.setState({ isOpen: false, section: "general" })
   container = document.createElement("div")
   document.body.append(container)
   root = createRoot(container)
@@ -73,5 +75,38 @@ describe("MainArea 文件搜索快捷键", () => {
     const filesTab = Array.from(container.querySelectorAll<HTMLButtonElement>("[data-slot='tabs-trigger']"))
       .find((tab) => tab.textContent === "文件")!
     expect(filesTab.dataset.state).toBe("active")
+  })
+})
+
+describe("MainArea 设置快捷键", () => {
+  it("⌘, 打开设置且保留工作区，Esc 返回", async () => {
+    const worktree = () => container.querySelector<HTMLElement>("[data-active]")
+    expect(worktree()?.dataset.active).toBe("true")
+
+    await shortcut(",")
+
+    expect(useSettingsStore.getState().isOpen).toBe(true)
+    expect(container.querySelector("[data-testid='settings-page']")).not.toBeNull()
+    expect(worktree()?.dataset.active).toBe("false")
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }))
+    })
+
+    expect(useSettingsStore.getState().isOpen).toBe(false)
+    expect(container.querySelector("[data-testid='settings-page']")).toBeNull()
+    expect(worktree()?.dataset.active).toBe("true")
+  })
+
+  it("设置打开时仍可通过搜索快捷键返回文件模块", async () => {
+    await shortcut(",")
+    await shortcut("F", true)
+
+    expect(useSettingsStore.getState().isOpen).toBe(false)
+    expect(useFileNavigationStore.getState().searchRequest).toMatchObject({ repo: "/repo", mode: "content" })
   })
 })

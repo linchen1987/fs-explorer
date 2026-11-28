@@ -17,9 +17,11 @@ interface ProjectsState {
   statusLoading: Record<string, boolean>
   gitVersion: string | null
   gitVersionError: string | null
+  gitVersionLoading: boolean
   initialized: boolean
 
   init: () => Promise<void>
+  refreshGitVersion: () => Promise<void>
   add: (path: string) => Promise<Project>
   remove: (path: string) => Promise<void>
   rename: (path: string, name: string) => Promise<Project>
@@ -41,6 +43,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
   statusLoading: {},
   gitVersion: null,
   gitVersionError: null,
+  gitVersionLoading: false,
   initialized: false,
 
   init: async () => {
@@ -59,11 +62,18 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       set({ initialized: true })
       throw e
     }
+    await get().refreshGitVersion()
+  },
+
+  refreshGitVersion: async () => {
+    set({ gitVersionLoading: true })
     try {
       const version = await ipc.gitVersion()
       set({ gitVersion: version, gitVersionError: null })
     } catch (e) {
       set({ gitVersion: null, gitVersionError: errText(e) })
+    } finally {
+      set({ gitVersionLoading: false })
     }
   },
 
