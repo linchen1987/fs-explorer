@@ -93,7 +93,11 @@ pnpm check:rs         # Rust 单元测试 + cargo check
 
 pnpm build:app        # 打包桌面应用（dmg/app）
 pnpm install:local    # macOS：构建并安装到 /Applications/FS Explorer.app（替换已有版本）
+make install          # 同 pnpm install:local
+make refresh          # macOS：安装后自动退出并重新打开应用
 ```
+
+`make refresh` 会等待正在运行的应用退出后再启动新版本，最多等待 10 秒。若有未保存修改，仍会显示应用内的关闭确认；超时未退出时命令会报错，不会强制结束进程。
 
 > macOS 开发模式的 Dock 图标在 Rust 编译时内嵌。修改图标后需要完全退出并重新执行 `pnpm dev:app`，仅刷新前端不会更新 Dock。原始 Git 图标保留在 `apps/desktop/src/assets/legacy-git.svg`。
 
