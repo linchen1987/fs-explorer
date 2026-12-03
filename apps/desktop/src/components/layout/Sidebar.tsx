@@ -27,12 +27,14 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Settings,
   Trash2,
 } from "lucide-react"
 import type { Project } from "@fs-explorer/core"
 import logoUrl from "@/assets/logo.svg"
 import { errText } from "@/lib/async"
+import { ipc } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
@@ -280,6 +282,14 @@ export function Sidebar() {
     }
   }
 
+  async function handleRestart() {
+    try {
+      await ipc.restartApp()
+    } catch (e) {
+      toast.error("重启应用失败", { description: errText(e) })
+    }
+  }
+
   return (
     <aside className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
       <div className="flex h-13 shrink-0 items-center gap-2.5 px-4">
@@ -350,20 +360,28 @@ export function Sidebar() {
         </DndContext>
       </ScrollArea>
 
-      <div className="flex h-11 shrink-0 items-center gap-1.5 border-t border-sidebar-border px-3">
+      <div className="flex h-11 shrink-0 items-center gap-0.5 border-t border-sidebar-border px-1.5">
         <ModeToggle />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="xs" className="px-2" onClick={handleRestart}>
+              <RotateCcw /> 重启
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>关闭并重新打开应用</TooltipContent>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant={settingsOpen ? "secondary" : "ghost"}
-              size="sm"
+              size="icon-sm"
               className="ml-auto"
               onClick={toggleSettings}
               aria-keyshortcuts="Meta+, Control+,"
               aria-pressed={settingsOpen}
             >
               <Settings />
-              设置
+              <span className="sr-only">设置</span>
             </Button>
           </TooltipTrigger>
           <TooltipContent>设置（⌘, / Ctrl+,）</TooltipContent>

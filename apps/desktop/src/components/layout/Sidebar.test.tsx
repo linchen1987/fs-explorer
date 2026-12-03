@@ -13,12 +13,14 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const mocks = vi.hoisted(() => ({
   renameProject: vi.fn(),
   reorderProjects: vi.fn(),
+  restartApp: vi.fn(),
 }))
 
 vi.mock("@/lib/ipc", () => ({
   ipc: {
     renameProject: mocks.renameProject,
     reorderProjects: mocks.reorderProjects,
+    restartApp: mocks.restartApp,
   },
 }))
 
@@ -131,7 +133,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-describe("Sidebar 设置入口", () => {
+describe("Sidebar 底部操作", () => {
   it("底部不再展示 Git 版本，点击设置按钮打开设置", async () => {
     expect(container.textContent).not.toContain("git version 2.51.0")
     const settingsButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button"))
@@ -142,6 +144,16 @@ describe("Sidebar 设置入口", () => {
 
     expect(useSettingsStore.getState().isOpen).toBe(true)
     expect(settingsButton!.getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("底部保留重启按钮并调用应用重启", async () => {
+    const restartButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button"))
+      .find((button) => button.textContent?.trim() === "重启")
+    expect(restartButton, "缺少重启按钮").toBeDefined()
+
+    await click(restartButton!)
+
+    expect(mocks.restartApp).toHaveBeenCalledOnce()
   })
 })
 

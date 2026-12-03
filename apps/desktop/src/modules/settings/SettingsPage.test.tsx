@@ -85,6 +85,6 @@ describe("设置页", () => {
     expect(html).toContain("0.1.0")
     expect(html).toContain("git version 2.51.0")
     expect(html).toContain("重新检测")
-    expect(html).toContain("重启应用")
+    expect(html).not.toContain("重启应用")
   })
 })

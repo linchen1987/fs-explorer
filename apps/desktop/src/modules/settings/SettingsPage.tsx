@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { useTheme } from "next-themes"
 import {
   Check,
@@ -10,7 +10,6 @@ import {
   Monitor,
   Moon,
   RefreshCw,
-  RotateCcw,
   Search,
   Settings2,
   SlidersHorizontal,
@@ -18,10 +17,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react"
-import { toast } from "sonner"
 import logoUrl from "@/assets/logo.svg"
-import { errText } from "@/lib/async"
-import { ipc } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -379,18 +375,6 @@ function AboutSettings() {
   const gitVersionError = useProjectsStore((state) => state.gitVersionError)
   const gitVersionLoading = useProjectsStore((state) => state.gitVersionLoading)
   const refreshGitVersion = useProjectsStore((state) => state.refreshGitVersion)
-  const [restarting, setRestarting] = useState(false)
-
-  async function handleRestart() {
-    if (restarting) return
-    setRestarting(true)
-    try {
-      await ipc.restartApp()
-    } catch (error) {
-      toast.error("重启应用失败", { description: errText(error) })
-      setRestarting(false)
-    }
-  }
 
   return (
     <>
@@ -461,18 +445,6 @@ function AboutSettings() {
             </code>
           </div>
         )}
-      </SettingsGroup>
-
-      <SettingsGroup title="应用操作">
-        <SettingsRow
-          label="重启应用"
-          description="保存窗口状态，关闭并重新打开 FS Explorer。"
-        >
-          <Button type="button" variant="outline" size="sm" disabled={restarting} onClick={handleRestart}>
-            <RotateCcw className={cn(restarting && "animate-spin")} />
-            {restarting ? "正在重启…" : "重启应用"}
-          </Button>
-        </SettingsRow>
       </SettingsGroup>
     </>
   )
