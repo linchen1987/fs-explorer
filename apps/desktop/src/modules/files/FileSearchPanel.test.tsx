@@ -9,6 +9,7 @@ import { FileSearchPanel } from "./FileSearchPanel"
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const mocks = vi.hoisted(() => ({
+  listProjectDirectory: vi.fn(),
   searchProjectFiles: vi.fn(),
   searchProjectContent: vi.fn(),
   onSelect: vi.fn(),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/ipc", () => ({
   ipc: {
+    listProjectDirectory: mocks.listProjectDirectory,
     searchProjectFiles: mocks.searchProjectFiles,
     searchProjectContent: mocks.searchProjectContent,
   },
@@ -46,6 +48,12 @@ async function click(element: Element) {
   })
 }
 
+async function keyDown(element: Element, key: string) {
+  await act(async () => {
+    element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+  })
+}
+
 async function finishDebounce() {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(251)
@@ -57,6 +65,30 @@ beforeEach(async () => {
   vi.clearAllMocks()
   window.localStorage.clear()
   useFileNavigationStore.setState({ searchRequest: null })
+  mocks.listProjectDirectory.mockImplementation((_repo: string, parent: string) => {
+    if (parent === "src") {
+      return Promise.resolve({
+        nodes: [
+          { name: "nested", path: "src/nested", kind: "directory" },
+          { name: "main.ts", path: "src/main.ts", kind: "file" },
+        ],
+        total: 2,
+      })
+    }
+    if (parent === "src/nested") {
+      return Promise.resolve({
+        nodes: [{ name: "deep.ts", path: "src/nested/deep.ts", kind: "file" }],
+        total: 1,
+      })
+    }
+    return Promise.resolve({
+      nodes: [
+        { name: "src", path: "src", kind: "directory" },
+        { name: "README.md", path: "README.md", kind: "file" },
+      ],
+      total: 2,
+    })
+  })
   mocks.searchProjectFiles.mockResolvedValue({ paths: [], total: 0 })
   mocks.searchProjectContent.mockResolvedValue({ files: [], totalFiles: 0, totalMatches: 0, truncated: false, durationMs: 1 })
   container = document.createElement("div")
@@ -149,6 +181,88 @@ describe("FileSearchPanel 文件搜索", () => {
     })
     expect(input().getAttribute("aria-label")).toBe("搜索文件")
     expect(document.activeElement).toBe(input())
+  })
+})
+
+describe("FileSearchPanel / 路径补全", () => {
+  function pathResults() {
+    return Array.from(container.querySelectorAll<HTMLButtonElement>("button[data-path-result]"))
+  }
+
+  it("根路径展示一级文件和目录，不进入普通文件搜索", async () => {
+    await changeInput(input(), "/")
+    await finishDebounce()
+
+    expect(mocks.listProjectDirectory).toHaveBeenCalledWith("/repo", "", expect.any(Number))
+    expect(pathResults().map((result) => result.textContent)).toEqual(["src", "README.md"])
+    expect(container.textContent).toContain("当前目录：/")
+    expect(container.textContent).not.toContain("文件树内容")
+    expect(mocks.searchProjectFiles).not.toHaveBeenCalled()
+  })
+
+  it("按当前层名称前缀过滤，同层输入不会重复读取目录", async () => {
+    await changeInput(input(), "/s")
+    expect(pathResults().map((result) => result.textContent)).toEqual(["src"])
+
+    await changeInput(input(), "/sr")
+    expect(pathResults().map((result) => result.textContent)).toEqual(["src"])
+    expect(mocks.listProjectDirectory).toHaveBeenCalledTimes(1)
+    await finishDebounce()
+    expect(mocks.searchProjectFiles).not.toHaveBeenCalled()
+  })
+
+  it("Tab 可连续补全多级目录和文件，Enter 打开最终文件", async () => {
+    await changeInput(input(), "/sr")
+    await keyDown(input(), "Tab")
+    expect(input().value).toBe("/src/")
+    expect(mocks.listProjectDirectory).toHaveBeenCalledWith("/repo", "src", expect.any(Number))
+    expect(pathResults().map((result) => result.textContent)).toEqual(["nested", "main.ts"])
+
+    await changeInput(input(), "/src/ne")
+    await keyDown(input(), "Tab")
+    expect(input().value).toBe("/src/nested/")
+    expect(mocks.listProjectDirectory).toHaveBeenCalledWith("/repo", "src/nested", expect.any(Number))
+
+    await changeInput(input(), "/src/nested/de")
+    await keyDown(input(), "Tab")
+    expect(input().value).toBe("/src/nested/deep.ts")
+    await keyDown(input(), "Enter")
+    expect(mocks.onSelect).toHaveBeenCalledWith("src/nested/deep.ts")
+  })
+
+  it("多个候选先补全公共前缀，再补全高亮目录", async () => {
+    mocks.listProjectDirectory.mockImplementation((_repo: string, parent: string) => Promise.resolve({
+      nodes: parent === "" ? [
+        { name: "src", path: "src", kind: "directory" },
+        { name: "srv", path: "srv", kind: "directory" },
+      ] : [],
+      total: parent === "" ? 2 : 0,
+    }))
+    await changeInput(input(), "/s")
+
+    await keyDown(input(), "Tab")
+    expect(input().value).toBe("/sr")
+    await keyDown(input(), "Tab")
+    expect(input().value).toBe("/src/")
+  })
+
+  it("点击目录进入下一级，点击文件直接打开", async () => {
+    await changeInput(input(), "/")
+    await click(pathResults()[0]!)
+    expect(input().value).toBe("/src/")
+    expect(document.activeElement).toBe(input())
+
+    await click(pathResults()[1]!)
+    expect(mocks.onSelect).toHaveBeenCalledWith("src/main.ts")
+  })
+
+  it("方向键切换高亮项，Enter 打开选中的文件", async () => {
+    await changeInput(input(), "/")
+    await keyDown(input(), "ArrowDown")
+
+    expect(pathResults()[1]?.getAttribute("aria-selected")).toBe("true")
+    await keyDown(input(), "Enter")
+    expect(mocks.onSelect).toHaveBeenCalledWith("README.md")
   })
 })
 

@@ -12,12 +12,14 @@ import type {
   ContentSearchOptions,
   ContentSearchResult,
   FileSearchResult,
+  FileTreeNode,
 } from "@fs-explorer/core"
 import {
   CaseSensitive,
   ChevronRight,
   FileSearch2,
   Files,
+  Folder,
   LoaderCircle,
   Regex,
   Search,
@@ -39,6 +41,7 @@ import {
   type SearchPreferences,
 } from "./search-config"
 import { useProjectSearch } from "./useProjectSearch"
+import { completePathQuery, usePathCompletion } from "./usePathCompletion"
 
 function loadPreferences(): SearchPreferences {
   try {
@@ -126,6 +129,7 @@ export function FileSearchPanel({
   const [query, setQuery] = useState("")
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [activePathIndex, setActivePathIndex] = useState(0)
   const [preferences, setPreferences] = useState<SearchPreferences>(loadPreferences)
   const inputRef = useRef<HTMLInputElement>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
@@ -150,6 +154,13 @@ export function FileSearchPanel({
     inputRef.current?.select()
   }, [active, consumeSearch, repo, searchRequest])
 
+  const pathMode = mode === "files" && query.startsWith("/")
+  const pathCompletion = usePathCompletion(repo, revision, query, pathMode)
+  const visiblePathCandidates = useMemo(
+    () => pathCompletion.candidates.slice(0, FILE_RESULT_LIMIT),
+    [pathCompletion.candidates],
+  )
+  const activePathCandidate = visiblePathCandidates[activePathIndex] ?? visiblePathCandidates[0]
   const options = useMemo<ContentSearchOptions>(() => ({
     include: preferences.include,
     exclude: preferences.exclude,
@@ -160,17 +171,43 @@ export function FileSearchPanel({
     useRegex: preferences.useRegex,
     limit: mode === "files" ? FILE_RESULT_LIMIT : CONTENT_RESULT_LIMIT,
   }), [mode, preferences])
-  const search = useProjectSearch(repo, mode, query, options, revision)
+  const search = useProjectSearch(repo, mode, pathMode ? "" : query, options, revision)
+  const loading = pathMode ? pathCompletion.loading : search.loading
 
   useEffect(() => {
-    onLoadingChange(search.loading)
-  }, [onLoadingChange, search.loading])
+    onLoadingChange(loading)
+  }, [loading, onLoadingChange])
+
+  useEffect(() => {
+    setActivePathIndex(0)
+  }, [pathCompletion.candidates, query])
+
+  useEffect(() => {
+    if (!pathMode || !activePathCandidate) return
+    const active = resultsRef.current?.querySelector<HTMLElement>(
+      `[data-path-index="${activePathIndex}"]`,
+    )
+    active?.scrollIntoView?.({ block: "nearest" })
+  }, [activePathCandidate, activePathIndex, pathMode])
 
   function updatePreference<K extends keyof SearchPreferences>(key: K, value: SearchPreferences[K]) {
     setPreferences((current) => ({ ...current, [key]: value }))
   }
 
+  function openPathCandidate(candidate: FileTreeNode) {
+    if (candidate.kind === "directory") {
+      setQuery(`/${candidate.path}/`)
+      inputRef.current?.focus()
+    } else {
+      onSelect(candidate.path)
+    }
+  }
+
   function openFirstResult() {
+    if (pathMode) {
+      if (activePathCandidate) openPathCandidate(activePathCandidate)
+      return
+    }
     if (!search.data) return
     if (search.data.mode === "files") {
       const first = search.data.result.paths[0]
@@ -190,9 +227,23 @@ export function FileSearchPanel({
       else if (mode === "content") setMode("files")
       return
     }
+    if (pathMode && event.key === "Tab" && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      const completed = completePathQuery(query, pathCompletion.candidates, activePathIndex)
+      if (completed) setQuery(completed)
+      return
+    }
     if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault()
       openFirstResult()
+      return
+    }
+    if (pathMode && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault()
+      const count = visiblePathCandidates.length
+      if (!count) return
+      const offset = event.key === "ArrowDown" ? 1 : -1
+      setActivePathIndex((current) => (Math.min(current, count - 1) + offset + count) % count)
       return
     }
     if (event.key === "ArrowDown") {
@@ -213,7 +264,7 @@ export function FileSearchPanel({
     })
   }
 
-  const searching = mode === "content" || query.trim().length > 0
+  const searching = pathMode || mode === "content" || query.trim().length > 0
   const filesResult = search.data?.mode === "files" ? search.data.result : null
   const contentResult = search.data?.mode === "content" ? search.data.result : null
 
@@ -250,10 +301,17 @@ export function FileSearchPanel({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={handleInputKeyDown}
-              placeholder={mode === "files" ? "按文件名或路径搜索" : "搜索文件内容"}
+              placeholder={mode === "files" ? "按文件名或路径搜索；/ 开头补全路径" : "搜索文件内容"}
               className={cn("h-8 pr-8 pl-8 text-sm", mode === "content" && "pr-[88px]")}
               aria-label={mode === "files" ? "搜索文件" : "搜索文件内容"}
-              aria-keyshortcuts={mode === "files" ? "Meta+P Control+P" : "Meta+Shift+F Control+Shift+F"}
+              aria-keyshortcuts={mode === "files" ? "Meta+P Control+P Tab" : "Meta+Shift+F Control+Shift+F"}
+              role={pathMode ? "combobox" : undefined}
+              aria-autocomplete={pathMode ? "list" : undefined}
+              aria-expanded={pathMode ? true : undefined}
+              aria-controls={pathMode ? "file-path-candidates" : undefined}
+              aria-activedescendant={pathMode && activePathCandidate
+                ? `file-path-candidate-${activePathIndex}`
+                : undefined}
               autoComplete="off"
               spellCheck={false}
             />
@@ -373,10 +431,68 @@ export function FileSearchPanel({
       <div
         ref={treeRef}
         className="min-h-0 flex-1 overflow-auto py-1"
-        aria-busy={search.loading}
+        aria-busy={loading}
         onKeyDown={onTreeKeyDown}
       >
-        {!searching ? tree : search.loading ? (
+        {!searching ? tree : pathMode ? (
+          pathCompletion.loading ? (
+            <div className="flex items-center justify-center gap-2 px-3 py-8 text-xs text-muted-foreground">
+              <LoaderCircle className="size-3.5 animate-spin" />
+              正在读取目录…
+            </div>
+          ) : pathCompletion.error ? (
+            <div className="px-3 py-6 text-center text-xs text-muted-foreground">
+              <p className="text-destructive">目录读取失败</p>
+              <p className="mt-1 break-all">{pathCompletion.error}</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 border-b px-3 py-1.5 text-[11px] text-muted-foreground">
+                <span className="min-w-0 flex-1 truncate" title={`/${pathCompletion.parent}`}>
+                  当前目录：/{pathCompletion.parent}
+                </span>
+                <span className="shrink-0">Tab 补全 · Enter 打开</span>
+              </div>
+              <div ref={resultsRef} id="file-path-candidates" role="listbox" aria-label="路径候选">
+                {visiblePathCandidates.map((node, index) => (
+                  <button
+                    key={`${node.kind}:${node.path}`}
+                    id={`file-path-candidate-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={activePathCandidate?.path === node.path}
+                    data-search-result
+                    data-path-result
+                    data-path-index={index}
+                    className={cn(
+                      "flex h-9 w-full items-center gap-2 px-3 text-left text-sm hover:bg-accent/60 focus-visible:outline-1 focus-visible:outline-ring",
+                      activePathCandidate?.path === node.path && "bg-accent/70 text-accent-foreground",
+                    )}
+                    title={`/${node.path}`}
+                    onMouseEnter={() => setActivePathIndex(index)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => openPathCandidate(node)}
+                  >
+                    {node.kind === "directory"
+                      ? <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+                      : <FileTypeIcon path={node.path} />}
+                    <span className="min-w-0 flex-1 truncate">{node.name}</span>
+                    {node.kind === "directory" && (
+                      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-label="目录" />
+                    )}
+                  </button>
+                ))}
+              </div>
+              {pathCompletion.candidates.length === 0 ? (
+                <p className="px-3 py-8 text-center text-xs text-muted-foreground">没有匹配的文件或目录</p>
+              ) : pathCompletion.candidates.length > visiblePathCandidates.length ? (
+                <p className="px-3 py-2 text-center text-[11px] text-muted-foreground">
+                  {pathCompletion.candidates.length} 项匹配 · 显示前 {visiblePathCandidates.length} 项，继续输入以缩小范围
+                </p>
+              ) : null}
+            </>
+          )
+        ) : search.loading ? (
           <div className="flex items-center justify-center gap-2 px-3 py-8 text-xs text-muted-foreground">
             <LoaderCircle className="size-3.5 animate-spin" />
             {mode === "files" ? "正在搜索文件…" : "正在搜索内容…"}
