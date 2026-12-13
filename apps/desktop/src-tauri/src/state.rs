@@ -12,7 +12,7 @@ fn default_is_git_repo() -> bool {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
-    /// 项目目录绝对路径（同时作为唯一 id）；Git 项目会规范化到仓库根目录
+    /// 所选目录的规范绝对路径（同时作为唯一 id）
     pub path: String,
     /// 展示名（初始为目录名，可由用户自定义）
     pub name: String,

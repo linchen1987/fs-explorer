@@ -26,29 +26,27 @@ pub async fn list_projects(state: State<'_, AppState>) -> Result<Vec<Project>, S
     Ok(state.projects.lock().unwrap().clone())
 }
 
-/// 解析项目目录：Git 目录规范化到仓库根目录，普通目录保留为文件项目。
+/// 保留用户选择的目录。只有工作树根目录才启用仓库级操作。
 fn resolve_project_location(path: &str) -> Result<(String, bool), String> {
     if !std::path::Path::new(path).is_dir() {
         return Err(format!("目录不存在: {path}"));
     }
-    if let Ok(toplevel) = crate::git::run_git(Some(path), &["rev-parse", "--show-toplevel"]) {
-        let toplevel = toplevel.trim();
-        if !toplevel.is_empty() {
-            return Ok((toplevel.to_string(), true));
-        }
-    }
-
-    let path = std::fs::canonicalize(path)
-        .map_err(|e| format!("无法读取目录 {path}: {e}"))?
-        .to_string_lossy()
-        .into_owned();
-    Ok((path, false))
+    let selected = std::fs::canonicalize(path).map_err(|e| format!("无法读取目录 {path}: {e}"))?;
+    let is_git_repo = crate::git::run_git(Some(path), &["rev-parse", "--show-toplevel"])
+        .ok()
+        .and_then(|root| std::fs::canonicalize(root.trim_end_matches(['\r', '\n'])).ok())
+        .is_some_and(|root| root == selected);
+    Ok((selected.to_string_lossy().into_owned(), is_git_repo))
 }
 
 /// 添加本地目录；Git 相关功能是否可用由项目的 `isGitRepo` 属性决定。
 #[tauri::command]
 pub async fn add_project(state: State<'_, AppState>, path: String) -> Result<Project, String> {
-    let (project_path, is_git_repo) = resolve_project_location(&path)?;
+    add_project_to_state(state.inner(), &path)
+}
+
+fn add_project_to_state(state: &AppState, path: &str) -> Result<Project, String> {
+    let (project_path, is_git_repo) = resolve_project_location(path)?;
     let name = std::path::Path::new(&project_path)
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
@@ -453,17 +451,29 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_a_git_subdirectory_to_the_repository_root() {
+    fn adds_git_root_and_subdirectory_as_distinct_projects() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         crate::git::run_git(Some(root.to_str().unwrap()), &["init", "--quiet"]).unwrap();
         let nested = root.join("nested");
         std::fs::create_dir(&nested).unwrap();
-        let expected = root.canonicalize().unwrap();
+        let config = tempfile::tempdir().unwrap();
+        let state = super::AppState::init(config.path().to_owned());
 
-        let (path, is_git_repo) = resolve_project_location(nested.to_str().unwrap()).unwrap();
+        let parent = super::add_project_to_state(&state, root.to_str().unwrap()).unwrap();
+        let child = super::add_project_to_state(&state, nested.to_str().unwrap()).unwrap();
 
-        assert_eq!(path, expected.to_string_lossy());
-        assert!(is_git_repo);
+        assert!(parent.is_git_repo);
+        assert_eq!(parent.path, root.canonicalize().unwrap().to_string_lossy());
+        assert!(!child.is_git_repo);
+        assert_eq!(child.path, nested.canonicalize().unwrap().to_string_lossy());
+        assert_eq!(child.name, "nested");
+        assert!(super::add_project_to_state(&state, &child.path).is_err());
+
+        let restored = super::AppState::init(config.path().to_owned());
+        let projects = restored.projects.lock().unwrap();
+        assert_eq!(projects.len(), 2);
+        assert_eq!(projects[0].path, child.path);
+        assert_eq!(projects[1].path, parent.path);
     }
 }
