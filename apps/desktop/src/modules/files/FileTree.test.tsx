@@ -3,6 +3,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FileTree } from "./FileTree"
+import { exactMtime, formatMtime } from "./file-mtime"
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -10,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   listProjectDirectory: vi.fn(),
   searchProjectFiles: vi.fn(),
   getProjectPathSize: vi.fn(),
+  getProjectPathMtime: vi.fn(),
   deleteProjectPath: vi.fn(),
   copyFilesToClipboard: vi.fn(),
   confirm: vi.fn(),
@@ -24,6 +26,7 @@ vi.mock("@/lib/ipc", () => ({
     listProjectDirectory: mocks.listProjectDirectory,
     searchProjectFiles: mocks.searchProjectFiles,
     getProjectPathSize: mocks.getProjectPathSize,
+    getProjectPathMtime: mocks.getProjectPathMtime,
     deleteProjectPath: mocks.deleteProjectPath,
     copyFilesToClipboard: mocks.copyFilesToClipboard,
   },
@@ -232,5 +235,54 @@ describe("FileTree 按需大小统计", () => {
 
     expect(mocks.deleteProjectPath).not.toHaveBeenCalled()
     expect(mocks.onPathDeleted).not.toHaveBeenCalled()
+  })
+})
+
+describe("FileTree 按需修改时间", () => {
+  const mtime = Math.floor(new Date(2026, 11, 3, 22, 59, 10).getTime() / 1000)
+
+  it("从文件右键菜单查看修改时间，不触发大小统计", async () => {
+    expect(mocks.getProjectPathMtime).not.toHaveBeenCalled()
+    mocks.getProjectPathMtime.mockResolvedValue({ path: "README.md", mtime })
+
+    await openContextMenu("README.md")
+    await click(menuItem("查看修改时间"))
+
+    expect(mocks.getProjectPathMtime).toHaveBeenCalledWith("/repo", "README.md")
+    expect(mocks.getProjectPathSize).not.toHaveBeenCalled()
+    expect(row("README.md").textContent).toContain(formatMtime(mtime))
+    const label = container.querySelector(`span[title="修改时间：${exactMtime(mtime)}"]`)
+    expect(label).not.toBeNull()
+  })
+
+  it("目录只读取自身修改时间，不展开也不统计子项", async () => {
+    mocks.getProjectPathMtime.mockResolvedValue({ path: "src", mtime })
+
+    await openContextMenu("src")
+    await click(menuItem("查看修改时间"))
+
+    expect(mocks.getProjectPathMtime).toHaveBeenCalledWith("/repo", "src")
+    expect(mocks.listProjectDirectory).not.toHaveBeenCalledWith("/repo", "src", 200)
+    expect(mocks.getProjectPathSize).not.toHaveBeenCalled()
+    expect(row("src").textContent).toContain(formatMtime(mtime))
+  })
+
+  it("已显示修改时间后可再次刷新，且与大小同时展示", async () => {
+    mocks.getProjectPathMtime.mockResolvedValue({ path: "README.md", mtime })
+    mocks.getProjectPathSize.mockResolvedValue({
+      path: "README.md",
+      kind: "file",
+      size: 1536,
+      children: null,
+    })
+
+    await openContextMenu("README.md")
+    await click(menuItem("查看修改时间"))
+    await openContextMenu("README.md")
+    expect(menuItem("刷新修改时间")).toBeDefined()
+    await click(menuItem("查看大小"))
+
+    expect(row("README.md").textContent).toContain(formatMtime(mtime))
+    expect(row("README.md").textContent).toContain("1.5 KB")
   })
 })

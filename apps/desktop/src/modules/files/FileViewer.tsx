@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { FileContentView, isMarkdown, isSvg, type FileViewMode } from "./FileContentView"
+import { FileContentView, isHtml, isMarkdown, isSvg, type FileViewMode } from "./FileContentView"
 import type { FileRevealLocation } from "./file-location"
 import { formatFileSize } from "./file-size"
 
@@ -57,13 +57,13 @@ export function FileViewer({
       <CenterHint
         icon={FileCode2}
         title="选择一个文件"
-        desc="查看文本、代码、Markdown、SVG、图片或视频。"
+        desc="查看文本、代码、Markdown、HTML、SVG、图片或视频。"
       />
     )
   }
 
   const currentPath = file?.path ?? selectedPath
-  const canPreview = file?.kind === "text" && (isMarkdown(file.path) || isSvg(file.path))
+  const canPreview = file?.kind === "text" && (isMarkdown(file.path) || isSvg(file.path) || isHtml(file.path))
 
   async function copyPath() {
     const absolutePath = `${repo.replace(/\/+$/, "")}/${currentPath}`
@@ -131,12 +131,24 @@ export function FileViewer({
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {file && <span className="text-xs tabular-nums text-muted-foreground">{formatFileSize(file.size)}</span>}
           {canPreview && (
-            <Tabs value={mode} onValueChange={(value) => onModeChange(value as FileViewMode)} className="gap-0">
+            <Tabs
+              value={mode}
+              onValueChange={(value) => onModeChange(value as FileViewMode)}
+              aria-label="文件视图"
+              aria-keyshortcuts="Meta+Shift+V Control+Shift+V"
+              className="gap-0"
+            >
               <TabsList className="h-7">
                 <TabsTrigger value="code" className="gap-1 px-2 text-xs">
                   <Code2 /> 代码
                 </TabsTrigger>
-                <TabsTrigger value="preview" className="gap-1 px-2 text-xs">
+                <TabsTrigger
+                  value="preview"
+                  className="gap-1 px-2 text-xs"
+                  title={isHtml(currentPath) && typeof navigator !== "undefined" && /Mac/.test(navigator.platform)
+                    ? "运行网页脚本，允许联网和读取当前目录下的站点资源。仅预览可信文件。"
+                    : "预览"}
+                >
                   <Eye /> 预览
                 </TabsTrigger>
               </TabsList>
@@ -166,6 +178,7 @@ export function FileViewer({
             revealLocation={revealLocation}
             onChange={onChange}
             onOpenFile={onOpenFile}
+            onToggleMode={() => onModeChange(mode === "preview" ? "code" : "preview")}
           />
         )}
       </div>

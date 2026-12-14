@@ -3,6 +3,8 @@ import type { ProjectFileContent } from "@fs-explorer/core"
 import { FileWarning } from "lucide-react"
 import { CenterHint } from "@/components/CenterHint"
 import type { FileRevealLocation } from "./file-location"
+import { HtmlPreview } from "./HtmlPreview"
+import { StaticPreview } from "./StaticPreview"
 import { formatFileSize } from "./file-size"
 
 const CodeEditor = lazy(() =>
@@ -20,6 +22,11 @@ export function isMarkdown(path: string) {
 
 export function isSvg(path: string) {
   return path.toLocaleLowerCase().endsWith(".svg")
+}
+
+export function isHtml(path: string) {
+  const lowerPath = path.toLocaleLowerCase()
+  return lowerPath.endsWith(".html") || lowerPath.endsWith(".htm")
 }
 
 function EditorLoading() {
@@ -52,6 +59,7 @@ interface TextFileContentProps {
   revealLocation?: FileRevealLocation | null
   onChange?: (value: string) => void
   onOpenFile: (path: string) => void
+  onToggleMode?: () => void
 }
 
 function TextFileContent({
@@ -63,13 +71,15 @@ function TextFileContent({
   revealLocation,
   onChange,
   onOpenFile,
+  onToggleMode,
 }: TextFileContentProps) {
   const markdown = isMarkdown(file.path)
   const svg = isSvg(file.path)
-  const showPreview = mode === "preview" && (markdown || svg)
+  const html = !readOnly && isHtml(file.path)
+  const showPreview = mode === "preview" && (markdown || svg || html)
   const [keepEditorMounted, setKeepEditorMounted] = useState(!showPreview)
 
-  // 默认 Markdown 预览不加载 Monaco；进入过一次源码后保留撤销栈和视图状态。
+  // 进入预览时不加载 Monaco；进入过一次源码后保留撤销栈和视图状态。
   useEffect(() => {
     if (!showPreview) setKeepEditorMounted(true)
   }, [showPreview])
@@ -96,6 +106,11 @@ function TextFileContent({
         </Suspense>
       )}
       {showPreview && svg && <SvgPreview text={text} />}
+      {html && (
+        typeof navigator !== "undefined" && /Mac/.test(navigator.platform)
+          ? <HtmlPreview repo={repo} path={file.path} text={text} visible={showPreview} onToggleMode={onToggleMode} />
+          : showPreview && <StaticPreview repo={repo} path={file.path} text={text} onToggleMode={onToggleMode} />
+      )}
     </div>
   )
 }
@@ -109,6 +124,7 @@ interface FileContentViewProps {
   revealLocation?: FileRevealLocation | null
   onChange?: (value: string) => void
   onOpenFile?: (path: string) => void
+  onToggleMode?: () => void
 }
 
 export function FileContentView({
@@ -120,6 +136,7 @@ export function FileContentView({
   revealLocation = null,
   onChange,
   onOpenFile = () => {},
+  onToggleMode,
 }: FileContentViewProps) {
   if (file.kind === "image" && file.data && file.mime) {
     return (
@@ -169,6 +186,7 @@ export function FileContentView({
       revealLocation={revealLocation}
       onChange={onChange}
       onOpenFile={onOpenFile}
+      onToggleMode={onToggleMode}
     />
   )
 }

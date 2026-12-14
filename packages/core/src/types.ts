@@ -155,3 +155,10 @@ export interface ProjectPathSize extends ProjectPathSizeEntry {
   /** 目录始终返回全部一级子项；文件为 null。 */
   children: ProjectPathSizeEntry[] | null
 }
+
+/** 按需读取的修改时间（mtime）；目录不递归，仅表示目录项自身。 */
+export interface ProjectPathMtime {
+  path: string
+  /** Unix 秒。 */
+  mtime: number
+}

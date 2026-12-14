@@ -208,6 +208,12 @@ const SHORTCUT_GROUPS: Array<{ title: string; entries: ShortcutEntry[] }> = [
         other: [["Ctrl", "S"]],
       },
       {
+        action: "切换代码与预览",
+        description: "在支持预览的 Markdown、HTML 与 SVG 文件中生效。",
+        mac: [["⌘", "Shift", "V"]],
+        other: [["Ctrl", "Shift", "V"]],
+      },
+      {
         action: "复制所选文件",
         description: "文件树获得输入焦点时，复制文件本身而非文本。",
         mac: [["⌘", "C"]],

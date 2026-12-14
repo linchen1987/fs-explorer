@@ -15,6 +15,7 @@ import type {
   HistoryPage,
   Project,
   ProjectFileContent,
+  ProjectPathMtime,
   ProjectPathSize,
   WorktreeStatus,
 } from "@fs-explorer/core"
@@ -34,7 +35,16 @@ function listProjectDirectory(repo: string, parent: string, limit: number): Prom
 }
 
 
+export type PreviewRequest =
+  | { action: "open"; repo: string; path: string; text: string }
+  | { action: "update"; text: string }
+  | { action: "layout"; bounds: { x: number; y: number; width: number; height: number; viewport: number } | null }
+  | { action: "close" | "home" | "reload" | "back" | "forward" }
+
 export const ipc = {
+  htmlPreview: (id: string, request: PreviewRequest) =>
+    invoke<void>("html_preview", { id, request }),
+
   gitVersion: () => invoke<string>("git_version"),
   restartApp: () => invoke<void>("restart_app"),
 
@@ -70,6 +80,8 @@ export const ipc = {
   ) => invoke<ContentSearchResult>("search_project_content", { repo, query, requestId, options }),
   getProjectPathSize: (repo: string, path: string) =>
     invoke<ProjectPathSize>("get_project_path_size", { repo, path }),
+  getProjectPathMtime: (repo: string, path: string) =>
+    invoke<ProjectPathMtime>("get_project_path_mtime", { repo, path }),
   readProjectFile: (repo: string, path: string) =>
     invoke<ProjectFileContent>("read_project_file", { repo, path }),
   saveProjectFile: (repo: string, path: string, content: string) =>

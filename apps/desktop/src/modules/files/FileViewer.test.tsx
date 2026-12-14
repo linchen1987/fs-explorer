@@ -61,4 +61,17 @@ describe("FileViewer editing model", () => {
     expect(html).not.toContain("编辑</button>")
     expect(html).not.toContain("取消</button>")
   })
+
+  it("HTML 默认显示代码页签，同时支持预览页签", () => {
+    const sourceFile = { ...file, path: "index.html", text: "<h1>Hello</h1>\n" }
+    const html = renderViewer({
+      file: sourceFile,
+      selectedPath: "index.html",
+      text: sourceFile.text,
+      mode: "code",
+    })
+    expect(html).toContain("代码")
+    expect(html).toContain("预览")
+    expect(html).toContain("正在加载编辑器")
+  })
 })

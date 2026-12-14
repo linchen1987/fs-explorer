@@ -82,6 +82,32 @@ pub fn path_size(repo: &str, path: &str) -> Result<PathSize, String> {
     })
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PathMtime {
+    pub path: String,
+    /// 修改时间（mtime），Unix 秒。
+    pub mtime: i64,
+}
+
+/// 只读取路径自身的修改时间；与大小统计不同，目录不递归。
+pub fn path_mtime(repo: &str, path: &str) -> Result<PathMtime, String> {
+    let target = resolve_existing_path(repo, path)?;
+    let metadata = fs::symlink_metadata(&target)
+        .map_err(|e| format!("无法读取文件信息 {}: {e}", display_parent(path)))?;
+    let modified = metadata
+        .modified()
+        .map_err(|e| format!("无法读取修改时间 {}: {e}", display_parent(path)))?;
+    let mtime = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| format!("修改时间早于 Unix 纪元 {}: {e}", display_parent(path)))?
+        .as_secs();
+    Ok(PathMtime {
+        path: path.to_string(),
+        mtime: mtime as i64,
+    })
+}
+
 struct DirectoryMeasurement {
     size: u64,
     children: Vec<PathSizeEntry>,
@@ -530,6 +556,38 @@ mod tests {
         fs::write(dir.path().join("docs/a.txt"), "abc").unwrap();
         fs::write(dir.path().join("docs/nested/b.bin"), [0_u8; 5]).unwrap();
         dir
+    }
+
+    #[test]
+    fn reads_file_and_directory_mtime_without_recursing() {
+        let dir = size_fixture();
+        let repo = dir.path().to_str().unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+
+        let file = path_mtime(repo, "docs/a.txt").unwrap();
+        assert_eq!(file.path, "docs/a.txt");
+        assert!((file.mtime - now).abs() <= 60, "文件 mtime 应接近当前时间: {file:?}");
+
+        let directory = path_mtime(repo, "docs").unwrap();
+        assert_eq!(directory.path, "docs");
+        assert!((directory.mtime - now).abs() <= 60);
+
+        let project = path_mtime(repo, "").unwrap();
+        assert_eq!(project.path, "");
+        assert!((project.mtime - now).abs() <= 60);
+    }
+
+    #[test]
+    fn rejects_mtime_for_missing_or_escaping_paths() {
+        let dir = size_fixture();
+        let repo = dir.path().to_str().unwrap();
+
+        for path in ["missing.txt", "../outside.txt", ".git/config", "/etc/passwd"] {
+            assert!(path_mtime(repo, path).is_err(), "path should fail: {path}");
+        }
     }
 
     #[test]

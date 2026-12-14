@@ -2,6 +2,7 @@ mod clipboard;
 mod commands;
 mod files;
 mod git;
+mod preview;
 mod search;
 mod state;
 mod terminal;
@@ -35,6 +36,7 @@ pub fn run() {
                 }
             };
             app.manage(AppState::init_with_legacy(config_dir, legacy_config_dir));
+            app.manage(preview::PreviewState::default());
             app.manage(SearchState::default());
             app.manage(TerminalState::new());
             Ok(())
@@ -51,6 +53,8 @@ pub fn run() {
             commands::search_project_files,
             commands::search_project_content,
             commands::get_project_path_size,
+            commands::get_project_path_mtime,
+            preview::html_preview,
             commands::read_project_file,
             commands::save_project_file,
             commands::delete_project_path,

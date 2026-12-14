@@ -25,7 +25,8 @@ import {
 } from "@/components/ui/resizable"
 import type { ModuleProps } from "@/modules/registry"
 import { FileTree } from "./FileTree"
-import { isMarkdown, isSvg, type FileViewMode } from "./FileContentView"
+import { isHtml, isMarkdown, isSvg, type FileViewMode } from "./FileContentView"
+import { isPreviewToggleShortcut } from "./html-preview"
 import { FileViewer } from "./FileViewer"
 import { EMPTY_FILE_HISTORY, moveFileHistory, pushFileHistory, removeDeletedPath } from "./file-history"
 import type { FileRevealLocation } from "./file-location"
@@ -235,7 +236,15 @@ export function FilesModule({ project, active }: ModuleProps) {
 
   useEffect(() => {
     if (!active || file?.kind !== "text") return
+    const canPreview = isMarkdown(file.path) || isSvg(file.path) || isHtml(file.path)
     function handleKeyDown(event: KeyboardEvent) {
+      if (isPreviewToggleShortcut(event)) {
+        if (!canPreview) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (!event.repeat) setMode((current) => current === "preview" ? "code" : "preview")
+        return
+      }
       if (
         event.key.toLowerCase() !== "s"
         || event.altKey
@@ -246,10 +255,10 @@ export function FilesModule({ project, active }: ModuleProps) {
       event.stopPropagation()
       if (!event.repeat) void save()
     }
-    // 在编辑器内外（包括 Markdown 预览）都使用同一保存入口。
+    // 在编辑器内外（包括预览）都使用同一保存和视图切换入口。
     window.addEventListener("keydown", handleKeyDown, true)
     return () => window.removeEventListener("keydown", handleKeyDown, true)
-  }, [active, file?.kind, save])
+  }, [active, file, save])
 
   return (
     <>

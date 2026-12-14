@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import {
   Calculator,
   ChevronRight,
+  Clock,
   Copy,
   HardDrive,
   Link2,
@@ -26,7 +27,9 @@ import {
 import { StatusBadge } from "@/components/StatusBadge"
 import { FileSearchPanel } from "./FileSearchPanel"
 import { FileTypeIcon } from "./FileTypeIcon"
+import { exactMtime, formatMtime } from "./file-mtime"
 import { exactFileSize, formatFileSize } from "./file-size"
+import { useFileMtimes } from "./useFileMtimes"
 import { useFileSizes } from "./useFileSizes"
 import { useFileTreeCopy } from "./useFileTreeCopy"
 
@@ -45,6 +48,9 @@ interface TreeViewProps {
   sizes: ReadonlyMap<string, number>
   isMeasuring: (path: string) => boolean
   onMeasure: (path: string) => void
+  mtimes: ReadonlyMap<string, number>
+  isReadingMtime: (path: string) => boolean
+  onShowMtime: (path: string) => void
   deletingPath: string | null
   onDeletePath: (path: string, kind: FileTreeNode["kind"]) => void
 }
@@ -67,6 +73,9 @@ function TreeNode({
   sizes,
   isMeasuring,
   onMeasure,
+  mtimes,
+  isReadingMtime,
+  onShowMtime,
   deletingPath,
   onDeletePath,
   ...treeProps
@@ -76,6 +85,8 @@ function TreeNode({
   const open = directory && expanded.has(node.path)
   const size = sizes.get(node.path)
   const measuring = isMeasuring(node.path)
+  const mtime = mtimes.get(node.path)
+  const readingMtime = isReadingMtime(node.path)
   const deleting = deletingPath === node.path
   const row = (
     <button
@@ -105,13 +116,24 @@ function TreeNode({
         <FileTypeIcon path={node.path} />
       )}
       <span className="min-w-0 truncate">{node.name}</span>
-      {(conflicted || measuring || deleting || size !== undefined) && (
+      {(conflicted || measuring || readingMtime || deleting || size !== undefined || mtime !== undefined) && (
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          {(measuring || deleting) && (
+          {(measuring || readingMtime || deleting) && (
             <LoaderCircle
               className="size-3.5 animate-spin text-muted-foreground"
-              aria-label={deleting ? `正在删除${directory ? "目录" : "文件"}` : "正在计算大小"}
+              aria-label={deleting
+                ? `正在删除${directory ? "目录" : "文件"}`
+                : measuring ? "正在计算大小" : "正在读取修改时间"}
             />
+          )}
+          {mtime !== undefined && (
+            <span
+              className="text-xs tabular-nums text-muted-foreground"
+              title={`修改时间：${exactMtime(mtime)}`}
+              aria-label={`${node.name}修改时间 ${exactMtime(mtime)}`}
+            >
+              {formatMtime(mtime)}
+            </span>
           )}
           {size !== undefined && (
             <span
@@ -137,6 +159,10 @@ function TreeNode({
           <ContextMenuItem disabled={measuring} onSelect={() => onMeasure(node.path)}>
             <Calculator />
             {size === undefined ? "查看大小" : "重新计算大小"}
+          </ContextMenuItem>
+          <ContextMenuItem disabled={readingMtime} onSelect={() => onShowMtime(node.path)}>
+            <Clock />
+            {mtime === undefined ? "查看修改时间" : "刷新修改时间"}
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => onCopyFile(node.path)}>
             <Copy />
@@ -172,6 +198,9 @@ function TreeNode({
           sizes={sizes}
           isMeasuring={isMeasuring}
           onMeasure={onMeasure}
+          mtimes={mtimes}
+          isReadingMtime={isReadingMtime}
+          onShowMtime={onShowMtime}
           deletingPath={deletingPath}
           onDeletePath={onDeletePath}
           {...treeProps}
@@ -285,6 +314,7 @@ export function FileTree({
   const [deletingPath, setDeletingPath] = useState<string | null>(null)
   const deleteGeneration = useRef(0)
   const { sizes, measurePath, isMeasuring } = useFileSizes(repo, revision)
+  const { mtimes, showMtime, isReadingMtime } = useFileMtimes(repo, revision)
 
   useEffect(() => {
     deleteGeneration.current += 1
@@ -355,6 +385,9 @@ export function FileTree({
     sizes,
     isMeasuring,
     onMeasure: (path) => { void measureAndReveal(path) },
+    mtimes,
+    isReadingMtime,
+    onShowMtime: (path) => { void showMtime(path) },
     deletingPath,
     onDeletePath: (path, kind) => { void deletePath(path, kind) },
   }

@@ -206,6 +206,16 @@ pub async fn get_project_path_size(
 }
 
 #[tauri::command]
+pub async fn get_project_path_mtime(
+    repo: String,
+    path: String,
+) -> Result<crate::files::PathMtime, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::files::path_mtime(&repo, &path))
+        .await
+        .map_err(|e| format!("读取项目路径修改时间任务失败: {e}"))?
+}
+
+#[tauri::command]
 pub async fn read_project_file(
     repo: String,
     path: String,

@@ -9,6 +9,9 @@ edition = "2024"
 name = "desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -27,6 +30,15 @@ grep-searcher = "0.1"
 ignore = "0.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["fs", "io-util", "net", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = { version = "0.3", default-features = false }
+percent-encoding = "2"
+getrandom = "0.4"
+libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSPasteboard"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSString", "NSURL"] }
