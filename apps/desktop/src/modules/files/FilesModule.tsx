@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import { errText, useAsync } from "@/lib/async"
 import { emitRefresh, useRefreshListener } from "@/lib/events"
 import { ipc } from "@/lib/ipc"
-import { useProjectStatus } from "@/stores/projects"
+import { useProjectStatus, useProjectsStore } from "@/stores/projects"
 import { useFileNavigationStore } from "@/stores/file-navigation"
 import {
   AlertDialog,
@@ -18,11 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@/components/ui/resizable"
+import { SidebarSplit } from "@/components/layout/SidebarSplit"
 import type { ModuleProps } from "@/modules/registry"
 import { FileTree } from "./FileTree"
 import { isHtml, isMarkdown, isSvg, type FileViewMode } from "./FileContentView"
@@ -94,6 +90,12 @@ export function FilesModule({ project, active }: ModuleProps) {
     [file?.kind, draft, original],
   )
   dirtyRef.current = dirty
+
+  useEffect(() => {
+    if (!dirty) return
+    useProjectsStore.setState({ dirtyFile: selectedPath })
+    return () => useProjectsStore.setState({ dirtyFile: null })
+  }, [dirty, selectedPath])
 
   useEffect(() => {
     const appWindow = getCurrentWindow()
@@ -262,44 +264,40 @@ export function FilesModule({ project, active }: ModuleProps) {
 
   return (
     <>
-      <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-        <ResizablePanel defaultSize="26%" minSize="18%" maxSize="45%" className="bg-panel">
-          <FileTree
-            repo={repo}
-            revision={filesRevision}
-            active={active}
-            selectedPath={selectedPath}
-            conflictedPaths={conflictedPaths}
-            onSelect={selectFile}
-            onOpenMatch={selectFile}
-            onRefresh={() => setFilesRevision((current) => current + 1)}
-            onPathDeleted={handlePathDeleted}
-          />
-        </ResizablePanel>
-        <ResizableHandle />
-        <ResizablePanel defaultSize="74%">
-          <FileViewer
-            repo={repo}
-            selectedPath={selectedPath}
-            conflicted={selectedPath ? conflictedPaths.has(selectedPath) : false}
-            file={displayFile}
-            loading={content.loading}
-            error={content.error}
-            text={draft ?? original}
-            dirty={dirty}
-            saving={saving}
-            mode={mode}
-            revealLocation={revealLocation}
-            onModeChange={setMode}
-            onChange={setDraft}
-            onOpenFile={selectFile}
-            canGoBack={history.index > 0}
-            canGoForward={history.index < history.paths.length - 1}
-            onBack={() => goHistory(-1)}
-            onForward={() => goHistory(1)}
-          />
-        </ResizablePanel>
-      </ResizablePanelGroup>
+      <SidebarSplit id="files" sidebar={
+        <FileTree
+          repo={repo}
+          revision={filesRevision}
+          active={active}
+          selectedPath={selectedPath}
+          conflictedPaths={conflictedPaths}
+          onSelect={selectFile}
+          onOpenMatch={selectFile}
+          onRefresh={() => setFilesRevision((current) => current + 1)}
+          onPathDeleted={handlePathDeleted}
+        />
+      }>
+        <FileViewer
+          repo={repo}
+          selectedPath={selectedPath}
+          conflicted={selectedPath ? conflictedPaths.has(selectedPath) : false}
+          file={displayFile}
+          loading={content.loading}
+          error={content.error}
+          text={draft ?? original}
+          dirty={dirty}
+          saving={saving}
+          mode={mode}
+          revealLocation={revealLocation}
+          onModeChange={setMode}
+          onChange={setDraft}
+          onOpenFile={selectFile}
+          canGoBack={history.index > 0}
+          canGoForward={history.index < history.paths.length - 1}
+          onBack={() => goHistory(-1)}
+          onForward={() => goHistory(1)}
+        />
+      </SidebarSplit>
 
       <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open) setPending(null) }}>
         <AlertDialogContent>

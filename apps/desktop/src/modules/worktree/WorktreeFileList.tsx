@@ -52,10 +52,10 @@ function EntryRow({
     <div
       onClick={() => onSelect(entry, kind)}
       className={cn(
-        "group/row flex h-9 cursor-pointer items-center gap-2 pr-3 text-sm transition-colors hover:bg-accent/60",
+        "group/row relative flex h-9 @max-[240px]/pane:pr-1.5 cursor-pointer items-center gap-2 pr-3 text-sm transition-colors hover:bg-accent/60",
         selected && "bg-accent text-accent-foreground shadow-[inset_2px_0_0_var(--primary)]",
       )}
-      style={{ paddingLeft: `${12 + depth * 14}px` }}
+      style={{ paddingLeft: `min(${12 + depth * 14}px, 24%)` }}
       title={entry.oldPath ? `${entry.oldPath} → ${entry.path}` : entry.path}
     >
       <StatusBadge status={statusChar} />
@@ -64,7 +64,7 @@ function EntryRow({
       ) : (
         <span className="min-w-0 flex-1 truncate">{displayName}</span>
       )}
-      <div className="flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100">
+      <div className="flex shrink-0 items-center @max-[240px]/pane:absolute @max-[240px]/pane:right-1 @max-[240px]/pane:rounded-lg @max-[240px]/pane:bg-card opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100">
         <Button
           variant="ghost"
           size="icon-xs"
@@ -248,8 +248,8 @@ export function WorktreeFileList({
           return (
             <button
               type="button"
-              className="flex h-9 w-full items-center gap-1.5 pr-3 text-left text-sm transition-colors hover:bg-accent/60"
-              style={{ paddingLeft: `${12 + row.depth * 14}px` }}
+              className="flex h-9 w-full items-center gap-1.5 pr-3 @max-[200px]/pane:pr-1 @max-[200px]/pane:gap-1 text-left text-sm transition-colors hover:bg-accent/60"
+              style={{ paddingLeft: `min(${12 + row.depth * 14}px, 24%)` }}
               title={row.node.path}
               aria-label={`${open ? "收起" : "展开"}目录 ${row.node.path}`}
               aria-expanded={open}

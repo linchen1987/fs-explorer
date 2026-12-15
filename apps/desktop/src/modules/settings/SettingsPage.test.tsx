@@ -65,6 +65,11 @@ describe("设置页", () => {
     const html = renderSection("shortcuts")
 
     for (const label of [
+      "收起或展开项目栏",
+      "收起或展开当前模块侧栏",
+      "切换模块",
+      "搜索并切换项目",
+      "按列表顺序切换项目",
       "打开设置",
       "搜索文件名或路径",
       "全局搜索文件内容",

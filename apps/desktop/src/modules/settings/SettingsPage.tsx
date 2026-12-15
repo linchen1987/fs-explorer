@@ -21,6 +21,7 @@ import logoUrl from "@/assets/logo.svg"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { SidebarSplit, SidebarToggle } from "@/components/layout/SidebarSplit"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Tooltip,
@@ -92,7 +93,7 @@ function SettingsRow({
   children?: ReactNode
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+    <div className="flex min-w-0 flex-col gap-3 px-4 py-3.5 @min-[500px]/content:flex-row @min-[500px]/content:items-center @min-[500px]/content:justify-between @min-[500px]/content:gap-6">
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium">{label}</div>
         {description && (
@@ -102,7 +103,7 @@ function SettingsRow({
         )}
       </div>
       {children && (
-        <div className="flex shrink-0 flex-col items-start gap-1.5 sm:items-end">
+        <div className="flex shrink-0 flex-col items-start gap-1.5 @min-[500px]/content:items-end">
           {children}
         </div>
       )}
@@ -165,6 +166,46 @@ interface ShortcutEntry {
 }
 
 const SHORTCUT_GROUPS: Array<{ title: string; entries: ShortcutEntry[] }> = [
+  {
+    title: "布局与导航",
+    entries: [
+      {
+        action: "收起或展开项目栏",
+        description: "也可以双击分隔线，或向左拖到底收起。",
+        mac: [["⌘", "B"]],
+        other: [["Ctrl", "B"]],
+      },
+      {
+        action: "收起或展开当前模块侧栏",
+        description: "各模块分别记住宽度和开合状态。在设置中控制分类导航。",
+        mac: [["⌥", "⌘", "B"]],
+        other: [["Ctrl", "Alt", "B"]],
+      },
+      {
+        action: "切换模块",
+        description: "按住 ⌘ 或 Ctrl 可查看模块编号，再按数字切换。",
+        mac: [["⌘", "1–4"]],
+        other: [["Ctrl", "1–4"]],
+      },
+      {
+        action: "搜索并切换项目",
+        description: "按名称或路径筛选，使用 ↑ ↓ 选择，按 Enter 打开。",
+        mac: [["⌘", "Shift", "P"]],
+        other: [["Ctrl", "Shift", "P"]],
+      },
+      {
+        action: "按列表顺序切换项目",
+        description: "按住 ⌘ + ⌥ 或 Ctrl + Alt 可查看前九个项目的编号。拖动项目即可调整顺序。",
+        mac: [["⌥", "⌘", "1–9"]],
+        other: [["Ctrl", "Alt", "1–9"]],
+      },
+      {
+        action: "调整侧栏宽度",
+        description: "用 Tab 聚焦分隔线，左右键调整，Enter 收起或展开。",
+        mac: [["←"], ["→"], ["Enter"]],
+      },
+    ],
+  },
   {
     title: "工作台",
     entries: [
@@ -463,7 +504,10 @@ export function SettingsPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background" data-testid="settings-page">
-      <header className="flex h-13 shrink-0 items-center gap-2.5 border-b px-4">
+      <header className="flex h-13 shrink-0 items-center gap-2.5 border-b px-3">
+        <SidebarToggle id="projects" />
+        <span className="h-4 w-px bg-border" />
+        <SidebarToggle id="settings" />
         <Settings2 className="size-4 text-muted-foreground" />
         <h1 className="text-[15px] font-semibold tracking-tight">设置</h1>
         <span className="text-xs text-muted-foreground">FS Explorer</span>
@@ -484,15 +528,15 @@ export function SettingsPage() {
         </Tooltip>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-        <nav className="flex shrink-0 gap-1 overflow-x-auto border-b bg-panel/45 p-2 sm:w-48 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0 sm:p-3" aria-label="设置分类">
+      <SidebarSplit id="settings" sidebar={
+        <nav className="flex h-full flex-col gap-1 overflow-y-auto p-3 @max-[165px]/pane:p-1.5" aria-label="设置分类">
           {SECTIONS.map((item) => (
             <button
               key={item.id}
               type="button"
               aria-current={section === item.id ? "page" : undefined}
               className={cn(
-                "flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-3 text-left text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent/65 hover:text-foreground focus-visible:outline-1 focus-visible:outline-ring",
+                "flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-3 @max-[165px]/pane:gap-1.5 @max-[165px]/pane:px-1 text-left text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent/65 hover:text-foreground focus-visible:outline-1 focus-visible:outline-ring",
                 section === item.id && "bg-accent text-accent-foreground shadow-xs",
               )}
               onClick={() => setSection(item.id)}
@@ -502,16 +546,16 @@ export function SettingsPage() {
             </button>
           ))}
         </nav>
-
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="mx-auto w-full max-w-4xl px-5 py-7 md:px-8 lg:px-10">
+      }>
+        <ScrollArea className="@container/settings h-full [&_[data-slot=scroll-area-viewport]>div]:block!">
+          <div className="@container/content mx-auto w-full max-w-4xl px-5 py-7 @min-[600px]/settings:px-8">
             {section === "general" && <GeneralSettings />}
             {section === "shortcuts" && <ShortcutSettings />}
             {section === "search" && <SearchSettings />}
             {section === "about" && <AboutSettings />}
           </div>
         </ScrollArea>
-      </div>
+      </SidebarSplit>
     </div>
   )
 }

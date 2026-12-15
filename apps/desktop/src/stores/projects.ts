@@ -12,6 +12,8 @@ interface ProjectsState {
   projects: Project[]
   /** 同时只选中一个项目 */
   selectedPath: string | null
+  dirtyFile: string | null
+  pendingSelection: string | null
   /** 各项目的状态（侧栏角标用），path -> 结果 */
   statuses: Record<string, StatusResult>
   statusLoading: Record<string, boolean>
@@ -26,7 +28,7 @@ interface ProjectsState {
   remove: (path: string) => Promise<void>
   rename: (path: string, name: string) => Promise<Project>
   reorder: (projects: Project[]) => Promise<void>
-  select: (path: string) => void
+  select: (path: string, discardDraft?: boolean) => void
   refreshStatuses: () => Promise<void>
   refreshStatus: (path: string) => Promise<void>
 }
@@ -39,6 +41,8 @@ let reorderRevision = 0
 export const useProjectsStore = create<ProjectsState>((set, get) => ({
   projects: [],
   selectedPath: null,
+  dirtyFile: null,
+  pendingSelection: null,
   statuses: {},
   statusLoading: {},
   gitVersion: null,
@@ -80,8 +84,8 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
   add: async (path) => {
     const project = await ipc.addProject(path)
     const projects = await ipc.listProjects()
-    set({ projects, selectedPath: project.path })
-    get().refreshStatus(project.path)
+    set({ projects })
+    get().select(project.path)
     return project
   },
 
@@ -123,8 +127,13 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
     }
   },
 
-  select: (path) => {
-    set({ selectedPath: path })
+  select: (path, discardDraft = false) => {
+    const { selectedPath, dirtyFile } = get()
+    if (selectedPath !== path && dirtyFile && !discardDraft) {
+      set({ pendingSelection: path })
+      return
+    }
+    set({ selectedPath: path, pendingSelection: null })
     get().refreshStatus(path)
   },
 

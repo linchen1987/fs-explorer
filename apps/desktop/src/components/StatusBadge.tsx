@@ -82,7 +82,7 @@ export function FilePath({
   }
   return (
     <span className={cn("min-w-0 break-all", className)}>
-      <span className="text-muted-foreground">{path.slice(0, idx + 1)}</span>
+      <span className="text-muted-foreground @max-[240px]/pane:hidden">{path.slice(0, idx + 1)}</span>
       <span>{path.slice(idx + 1)}</span>
     </span>
   )

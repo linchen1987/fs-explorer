@@ -18,11 +18,7 @@ import { useFileNavigationStore } from "@/stores/file-navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@/components/ui/resizable"
+import { RestoreSidebar, SidebarSplit } from "@/components/layout/SidebarSplit"
 import { CenterHint } from "@/components/CenterHint"
 import { FileListViewModeToggle } from "@/components/FileChangeList"
 import type { FileListViewMode } from "@/components/FileChangeList"
@@ -192,52 +188,53 @@ export function WorktreeModule({ project }: ModuleProps) {
           desc="没有已暂存或未暂存的改动。"
         />
       ) : (
-        <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-          <ResizablePanel defaultSize="32%" minSize="20%" maxSize="50%" className="bg-panel">
-            <div className="flex h-full min-h-0 flex-col">
-              <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
-                <span className="text-xs text-muted-foreground">{total} 项更改</span>
-                <div className="ml-auto">
-                  <FileListViewModeToggle value={viewMode} onChange={setViewMode} />
-                </div>
+        <SidebarSplit id="worktree" sidebar={
+          <div className="flex h-full min-h-0 flex-col">
+            <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3 @max-[180px]/pane:gap-1 @max-[180px]/pane:px-1.5">
+              <span className="truncate text-xs text-muted-foreground">{total} 项更改</span>
+              <div className="ml-auto">
+                <FileListViewModeToggle value={viewMode} onChange={setViewMode} />
               </div>
-              <WorktreeFileList
-                staged={staged}
-                changes={changes}
-                untracked={untracked}
-                viewMode={viewMode}
-                selection={effSel}
-                onSelect={(entry, kind: Kind) => setSel({ repo, path: entry.path, kind })}
-                onOpen={(entry) => openFile(repo, entry.path)}
-                onStage={stage}
-                onUnstage={unstage}
-              />
             </div>
-          </ResizablePanel>
-          <ResizableHandle />
-          <ResizablePanel defaultSize="68%">
-            {effSel && selectedEntry?.conflicted ? (
-              <ConflictFileView repo={repo} path={effSel.path} />
-            ) : (
-              <DiffViewer
-                text={diff.data}
-                loading={diff.loading}
-                emptyHint="选择左侧文件查看差异"
-                badges={
-                  effSel && (
-                    <Badge variant="secondary" className="font-normal">
-                      {effSel.kind === "staged"
-                        ? "已暂存"
-                        : effSel.kind === "untracked"
-                          ? "未跟踪"
-                          : "未暂存"}
-                    </Badge>
-                  )
-                }
-              />
-            )}
-          </ResizablePanel>
-        </ResizablePanelGroup>
+            <WorktreeFileList
+              staged={staged}
+              changes={changes}
+              untracked={untracked}
+              viewMode={viewMode}
+              selection={effSel}
+              onSelect={(entry, kind: Kind) => setSel({ repo, path: entry.path, kind })}
+              onOpen={(entry) => openFile(repo, entry.path)}
+              onStage={stage}
+              onUnstage={unstage}
+            />
+          </div>
+        }>
+          {effSel && selectedEntry?.conflicted ? (
+            <ConflictFileView repo={repo} path={effSel.path} />
+          ) : (
+            <DiffViewer
+              text={diff.data}
+              loading={diff.loading}
+              emptyHint={
+                <div className="flex flex-col items-center">
+                  选择一个文件查看差异
+                  <RestoreSidebar id="worktree" />
+                </div>
+              }
+              badges={
+                effSel && (
+                  <Badge variant="secondary" className="font-normal">
+                    {effSel.kind === "staged"
+                      ? "已暂存"
+                      : effSel.kind === "untracked"
+                        ? "未跟踪"
+                        : "未暂存"}
+                  </Badge>
+                )
+              }
+            />
+          )}
+        </SidebarSplit>
       )}
     </div>
   )

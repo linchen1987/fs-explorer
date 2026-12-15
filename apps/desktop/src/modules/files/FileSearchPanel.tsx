@@ -270,12 +270,12 @@ export function FileSearchPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 border-b px-2.5 pb-2.5">
+      <div className="max-h-[70%] shrink-0 overflow-y-auto border-b px-2.5 pb-2.5 @max-[200px]/pane:px-1.5">
         <div className="mb-2 flex h-7 items-center gap-1 rounded-lg bg-muted/60 p-0.5" aria-label="搜索模式">
           <Button
             variant="ghost"
             size="xs"
-            className={cn("h-6 flex-1 gap-1.5 px-2", mode === "files" && "bg-background text-foreground shadow-xs")}
+            className={cn("h-6 flex-1 gap-1.5 px-2 @max-[170px]/pane:gap-1 @max-[170px]/pane:px-1", mode === "files" && "bg-background text-foreground shadow-xs")}
             aria-pressed={mode === "files"}
             aria-keyshortcuts="Meta+P Control+P"
             onClick={() => { setMode("files"); inputRef.current?.focus() }}
@@ -285,7 +285,7 @@ export function FileSearchPanel({
           <Button
             variant="ghost"
             size="xs"
-            className={cn("h-6 flex-1 gap-1.5 px-2", mode === "content" && "bg-background text-foreground shadow-xs")}
+            className={cn("h-6 flex-1 gap-1.5 px-2 @max-[170px]/pane:gap-1 @max-[170px]/pane:px-1", mode === "content" && "bg-background text-foreground shadow-xs")}
             aria-pressed={mode === "content"}
             aria-keyshortcuts="Meta+Shift+F Control+Shift+F"
             onClick={() => { setMode("content"); inputRef.current?.focus() }}
@@ -295,14 +295,14 @@ export function FileSearchPanel({
         </div>
         <div className="flex items-center gap-1">
           <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-4 left-2.5 size-3.5 @max-[200px]/pane:hidden -translate-y-1/2 text-muted-foreground" />
             <Input
               ref={inputRef}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={handleInputKeyDown}
               placeholder={mode === "files" ? "按文件名或路径搜索；/ 开头补全路径" : "搜索文件内容"}
-              className={cn("h-8 pr-8 pl-8 text-sm", mode === "content" && "pr-[88px]")}
+              className={cn("h-8 pr-8 pl-8 text-sm @max-[200px]/pane:pl-2", mode === "content" && "pr-[88px] @max-[260px]/pane:pr-2")}
               aria-label={mode === "files" ? "搜索文件" : "搜索文件内容"}
               aria-keyshortcuts={mode === "files" ? "Meta+P Control+P Tab" : "Meta+Shift+F Control+Shift+F"}
               role={pathMode ? "combobox" : undefined}
@@ -316,7 +316,7 @@ export function FileSearchPanel({
               spellCheck={false}
             />
             {mode === "content" && (
-              <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5">
+              <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5 @max-[260px]/pane:static @max-[260px]/pane:mt-1 @max-[260px]/pane:translate-y-0">
                 <Button
                   variant="ghost"
                   size="icon-xs"
@@ -368,7 +368,7 @@ export function FileSearchPanel({
           <Button
             variant="ghost"
             size="icon-sm"
-            className={cn("size-8", filtersOpen && "bg-accent text-foreground")}
+            className={cn("size-8 self-start", filtersOpen && "bg-accent text-foreground")}
             title="包含与排除规则"
             aria-label="包含与排除规则"
             aria-expanded={filtersOpen}
@@ -503,7 +503,7 @@ export function FileSearchPanel({
             <p className="mt-1 break-all">{search.error}</p>
           </div>
         ) : !query.trim() ? (
-          <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-xs text-muted-foreground">
+          <div className="flex flex-col items-center gap-2 px-6 py-10 @max-[200px]/pane:px-2 text-center text-xs text-muted-foreground">
             <FileSearch2 className="size-6" />
             <p>输入内容以搜索当前项目</p>
             <p className="leading-relaxed">默认跳过 Git 忽略项、依赖目录和构建产物，可在筛选规则中调整。</p>

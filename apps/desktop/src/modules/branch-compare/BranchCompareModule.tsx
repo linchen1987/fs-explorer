@@ -8,11 +8,7 @@ import { ipc } from "@/lib/ipc"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@/components/ui/resizable"
+import { SidebarSplit } from "@/components/layout/SidebarSplit"
 import { CenterHint } from "@/components/CenterHint"
 import { FileChangeList, FileListViewModeToggle } from "@/components/FileChangeList"
 import type { FileListViewMode } from "@/components/FileChangeList"
@@ -221,85 +217,81 @@ export function BranchCompareModule({ project }: ModuleProps) {
           desc="base 与 head 是同一个分支，交换或重新选择后再试。"
         />
       ) : (
-        <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-          <ResizablePanel defaultSize="30%" minSize="20%" maxSize="50%" className="bg-panel">
-            <Tabs
-              value={listTab}
-              onValueChange={(v) => setListTab(v as "files" | "commits")}
-              className="flex h-full min-h-0 flex-col"
+        <SidebarSplit id="branch-compare" sidebar={
+          <Tabs
+            value={listTab}
+            onValueChange={(v) => setListTab(v as "files" | "commits")}
+            className="flex h-full min-h-0 flex-col"
+          >
+            <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3 @max-[245px]/pane:h-auto @max-[245px]/pane:flex-wrap @max-[245px]/pane:gap-0.5 @max-[245px]/pane:p-1.5">
+              <TabsList className="h-8 @max-[245px]/pane:w-full @max-[245px]/pane:[&>button]:px-1 @max-[245px]/pane:[&>button]:text-xs">
+                <TabsTrigger value="files">文件 {files.length}</TabsTrigger>
+                <TabsTrigger value="commits">提交 {commits.length}</TabsTrigger>
+              </TabsList>
+              {listTab === "files" && files.length > 0 && (
+                <FileListViewModeToggle value={viewMode} onChange={setViewMode} />
+              )}
+            </div>
+            <TabsContent
+              value="files"
+              forceMount
+              className="min-h-0 flex-1 data-[state=inactive]:hidden"
             >
-              <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3">
-                <TabsList className="h-8">
-                  <TabsTrigger value="files">文件 {files.length}</TabsTrigger>
-                  <TabsTrigger value="commits">提交 {commits.length}</TabsTrigger>
-                </TabsList>
-                {listTab === "files" && files.length > 0 && (
-                  <FileListViewModeToggle value={viewMode} onChange={setViewMode} />
-                )}
-              </div>
-              <TabsContent
-                value="files"
-                forceMount
-                className="min-h-0 flex-1 data-[state=inactive]:hidden"
-              >
-                {files.length === 0 ? (
-                  <CenterHint
-                    icon={GitCompareArrows}
-                    title="没有文件差异"
-                    desc="两个分支的内容完全一致。"
-                  />
-                ) : (
-                  <FileChangeList
-                    key={`${base}:${head}`}
-                    files={files}
-                    viewMode={viewMode}
-                    selectedPath={selectedFile?.newPath ?? null}
-                    onSelect={setFileSelPath}
-                    onOpenFile={(path) => openFile(repo, path)}
-                  />
-                )}
-              </TabsContent>
-              <TabsContent
-                value="commits"
-                className="min-h-0 flex-1 overflow-y-auto p-1"
-              >
-                {commits.length === 0 ? (
-                  <CenterHint
-                    icon={GitCompareArrows}
-                    title="没有提交"
-                    desc={`head 相对 base 没有新提交${r?.mergeBase ? "（从 merge-base 起）" : "（两分支无共同祖先，尝试交换方向）"}。`}
-                  />
-                ) : (
-                  commits.map((c) => (
-                    <div
-                      key={c.sha}
-                      className="border-b border-border/60 px-3 py-2.5 text-sm last:border-b-0"
-                    >
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-commit">
-                          {c.shortSha}
-                        </span>
-                        <span className="truncate">{c.authorName}</span>
-                        <span className="ml-auto shrink-0">{timeAgo(c.timestamp)}</span>
-                      </div>
-                      <div className="mt-0.5 break-all">{c.subject}</div>
+              {files.length === 0 ? (
+                <CenterHint
+                  icon={GitCompareArrows}
+                  title="没有文件差异"
+                  desc="两个分支的内容完全一致。"
+                />
+              ) : (
+                <FileChangeList
+                  key={`${base}:${head}`}
+                  files={files}
+                  viewMode={viewMode}
+                  selectedPath={selectedFile?.newPath ?? null}
+                  onSelect={setFileSelPath}
+                  onOpenFile={(path) => openFile(repo, path)}
+                />
+              )}
+            </TabsContent>
+            <TabsContent
+              value="commits"
+              className="min-h-0 flex-1 overflow-y-auto p-1"
+            >
+              {commits.length === 0 ? (
+                <CenterHint
+                  icon={GitCompareArrows}
+                  title="没有提交"
+                  desc={`head 相对 base 没有新提交${r?.mergeBase ? "（从 merge-base 起）" : "（两分支无共同祖先，尝试交换方向）"}。`}
+                />
+              ) : (
+                commits.map((c) => (
+                  <div
+                    key={c.sha}
+                    className="border-b border-border/60 px-3 py-2.5 text-sm last:border-b-0"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-commit">
+                        {c.shortSha}
+                      </span>
+                      <span className="truncate">{c.authorName}</span>
+                      <span className="ml-auto shrink-0">{timeAgo(c.timestamp)}</span>
                     </div>
-                  ))
-                )}
-              </TabsContent>
-            </Tabs>
-          </ResizablePanel>
-          <ResizableHandle />
-          <ResizablePanel defaultSize="70%">
-            <DiffViewer
-              text={diff.data}
-              loading={diff.loading}
-              emptyHint={
-                files.length === 0 ? "无文件差异" : "选择左侧文件查看差异"
-              }
-            />
-          </ResizablePanel>
-        </ResizablePanelGroup>
+                    <div className="mt-0.5 break-all">{c.subject}</div>
+                  </div>
+                ))
+              )}
+            </TabsContent>
+          </Tabs>
+        }>
+          <DiffViewer
+            text={diff.data}
+            loading={diff.loading}
+            emptyHint={
+              files.length === 0 ? "无文件差异" : "选择左侧文件查看差异"
+            }
+          />
+        </SidebarSplit>
       )}
     </div>
   )

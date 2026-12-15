@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import {
   closestCenter,
   DndContext,
@@ -22,7 +22,6 @@ import {
   CircleAlert,
   Folder,
   FolderGit2,
-  GitBranch,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -69,50 +68,34 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { ShortcutIcon } from "./ShortcutHints"
 import { ModeToggle } from "@/components/mode-toggle"
 import { useProjectsStore, type StatusResult } from "@/stores/projects"
+import { useLayoutStore } from "@/stores/layout"
 import { useSettingsStore } from "@/stores/settings"
 
-function StatusLine({ status }: { status: StatusResult }) {
-  if ("err" in status) {
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className="flex items-center gap-1 text-destructive">
-            <CircleAlert className="size-3" />
-            无法读取
-          </span>
-        </TooltipTrigger>
-        <TooltipContent className="max-w-64">{status.err}</TooltipContent>
-      </Tooltip>
-    )
-  }
-  const s = status.ok
-  const dirty = s.entries.length > 0
-  const conflicted = s.entries.some((e) => e.conflicted)
+function StatusMark({ status }: { status: StatusResult }) {
+  if ("err" in status) return <CircleAlert aria-label="无法读取" className="size-3.5 text-destructive" />
+  if (!status.ok.entries.length) return null
+  const conflict = status.ok.entries.some((entry) => entry.conflicted)
+  const label = conflict ? "有冲突" : "有未提交改动"
   return (
-    <span className="flex min-w-0 items-center gap-1">
-      <GitBranch className="size-3 shrink-0" />
-      <span className="truncate">
-        {s.detached
-          ? `分离头指针 ${s.headSha?.slice(0, 7) ?? ""}`
-          : s.branch ?? "—"}
-      </span>
-      {conflicted ? (
-        <span className="size-1.5 shrink-0 rounded-full bg-destructive" title="有冲突" />
-      ) : dirty ? (
-        <span className="size-1.5 shrink-0 rounded-full bg-warning" title="有未提交改动" />
-      ) : null}
-    </span>
+    <span
+      className={cn("block size-1.5 rounded-full", conflict ? "bg-destructive" : "bg-warning")}
+      title={label}
+      aria-label={label}
+    />
   )
 }
 
 function ProjectListItem({
   project,
+  number,
   onAskRename,
   onAskRemove,
 }: {
   project: Project
+  number: number
   onAskRename: (p: Project) => void
   onAskRemove: (p: Project) => void
 }) {
@@ -128,12 +111,23 @@ function ProjectListItem({
     transition,
     isDragging,
   } = useSortable({ id: project.path })
+  const row = useRef<HTMLDivElement>(null)
+  const collapsed = useLayoutStore((s) => s.preferences.projects.collapsed)
+  useEffect(() => {
+    if (selected && !collapsed) row.current?.scrollIntoView({ block: "nearest" })
+  }, [selected, collapsed])
+
   const ProjectIcon = project.isGitRepo ? FolderGit2 : Folder
+  const title = project.name === project.path.split("/").pop()
+    ? project.path
+    : `${project.name}\n${project.path}`
 
   return (
     <div
       ref={setNodeRef}
+      aria-current={selected ? "true" : undefined}
       data-project-path={project.path}
+      aria-keyshortcuts={number <= 9 ? `Meta+Alt+${number} Control+Alt+${number}` : undefined}
       {...attributes}
       {...listeners}
       onClick={() => {
@@ -142,55 +136,58 @@ function ProjectListItem({
       }}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group cursor-grab touch-none select-none rounded-lg px-2.5 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing",
+        "group cursor-grab touch-none select-none rounded-lg pl-2.5 pr-1 py-1 @max-[170px]/pane:pl-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing",
         selected
           ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-[inset_0_0_0_1px_var(--sidebar-border)]"
           : "hover:bg-sidebar-accent/60",
         isDragging && "z-10 opacity-40",
       )}
     >
-      <div className="flex items-center gap-2">
-        <ProjectIcon
-          className={cn(
-            "size-4 shrink-0",
-            selected ? "text-foreground" : "text-muted-foreground",
-          )}
-        />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium" title={project.path}>
+      <div ref={row} className="flex items-center gap-2 @max-[170px]/pane:gap-1">
+        <ShortcutIcon scope="projects" number={number}>
+          <ProjectIcon
+            className={cn(
+              "size-4 shrink-0",
+              selected ? "text-foreground" : "text-muted-foreground",
+            )}
+          />
+        </ShortcutIcon>
+        <span
+          className="min-w-0 flex-1 truncate text-sm font-medium"
+          title={status && "err" in status ? `${title}\n${status.err}` : title}
+        >
           {project.name}
         </span>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
-              onPointerDown={(e) => e.stopPropagation()}
-              onKeyDown={(e) => e.stopPropagation()}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <MoreHorizontal />
-              <span className="sr-only">项目操作</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-            <DropdownMenuItem onSelect={() => onAskRename(project)}>
-              <Pencil /> 重命名
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onSelect={() => onAskRemove(project)}>
-              <Trash2 /> 从列表移除
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      <div className="mt-0.5 flex items-center gap-1.5 pl-6 text-xs leading-5 text-muted-foreground">
-        {!project.isGitRepo ? (
-          <span className="text-muted-foreground/60">非 Git 目录</span>
-        ) : status ? (
-          <StatusLine status={status} />
-        ) : (
-          <span className="text-muted-foreground/60">读取中…</span>
-        )}
+        <div className="relative grid size-7 shrink-0 place-items-center">
+          {project.isGitRepo && status && (
+            <span className="group-focus-within:invisible group-hover:invisible">
+              <StatusMark status={status} />
+            </span>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="absolute inset-0 opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+                onPointerDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <MoreHorizontal />
+                <span className="sr-only">项目操作</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+              <DropdownMenuItem onSelect={() => onAskRename(project)}>
+                <Pencil /> 重命名
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={() => onAskRemove(project)}>
+                <Trash2 /> 从列表移除
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
     </div>
   )
@@ -198,6 +195,10 @@ function ProjectListItem({
 
 export function Sidebar() {
   const projects = useProjectsStore((s) => s.projects)
+  const pendingSelection = useProjectsStore((s) => s.pendingSelection)
+  const dirtyFile = useProjectsStore((s) => s.dirtyFile)
+  const selectedPath = useProjectsStore((s) => s.selectedPath)
+  const select = useProjectsStore((s) => s.select)
   const add = useProjectsStore((s) => s.add)
   const remove = useProjectsStore((s) => s.remove)
   const rename = useProjectsStore((s) => s.rename)
@@ -292,10 +293,10 @@ export function Sidebar() {
 
   return (
     <aside className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex h-13 shrink-0 items-center gap-2.5 px-4">
+      <div className="flex h-13 shrink-0 items-center gap-2 px-3 @max-[210px]/pane:px-2 @max-[150px]/pane:gap-0.5">
         <img src={logoUrl} alt="" draggable={false} className="size-5.5 shrink-0 select-none" />
-        <span className="text-[15px] font-semibold tracking-tight">FS Explorer</span>
-        <div className="ml-auto flex items-center gap-1">
+        <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight @max-[210px]/pane:sr-only">FS Explorer</span>
+        <div className="ml-auto flex items-center gap-0.5">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="ghost" size="icon-sm" onClick={() => refreshStatuses()}>
@@ -317,11 +318,11 @@ export function Sidebar() {
         </div>
       </div>
 
-      <div className="px-4 pt-1 pb-2 text-xs font-medium tracking-[0.03em] text-muted-foreground">
+      <div className="px-4 pt-1 pb-2 @max-[170px]/pane:px-2 text-xs font-medium tracking-[0.03em] text-muted-foreground">
         项目 · {projects.length}
       </div>
 
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -336,7 +337,7 @@ export function Sidebar() {
             items={projects.map((p) => p.path)}
             strategy={verticalListSortingStrategy}
           >
-            <div className="flex flex-col gap-1 px-2.5 pb-3">
+            <div className="flex flex-col gap-0.5 px-2 pb-3 @max-[170px]/pane:px-1">
               {projects.length === 0 ? (
                 <div className="px-2 py-6 text-center text-xs leading-relaxed text-muted-foreground">
                   还没有项目
@@ -346,8 +347,9 @@ export function Sidebar() {
                   本地目录（支持普通目录）
                 </div>
               ) : (
-                projects.map((p) => (
+                projects.map((p, index) => (
                   <ProjectListItem
+                    number={index + 1}
                     key={p.path}
                     project={p}
                     onAskRename={handleAskRename}
@@ -364,8 +366,8 @@ export function Sidebar() {
         <ModeToggle />
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="xs" className="px-2" onClick={handleRestart}>
-              <RotateCcw /> 重启
+            <Button variant="ghost" size="xs" className="px-2 @max-[160px]/pane:size-8 @max-[160px]/pane:px-0" onClick={handleRestart}>
+              <RotateCcw /><span className="@max-[160px]/pane:sr-only">重启</span>
             </Button>
           </TooltipTrigger>
           <TooltipContent>关闭并重新打开应用</TooltipContent>
@@ -437,6 +439,28 @@ export function Sidebar() {
       </Dialog>
 
       <AlertDialog
+        open={!!pendingSelection}
+        onOpenChange={(open) => {
+          if (!open) useProjectsStore.setState({ pendingSelection: null })
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>放弃修改并切换项目？</AlertDialogTitle>
+            <AlertDialogDescription className="break-all">
+              「{dirtyFile}」有未保存的修改，切换项目后这些修改将丢失。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => pendingSelection && select(pendingSelection, true)}>
+              放弃并切换
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
         open={removing !== null}
         onOpenChange={(open) => !open && setRemoving(null)}
       >
@@ -445,6 +469,7 @@ export function Sidebar() {
             <AlertDialogTitle>移除项目「{removing?.name}」？</AlertDialogTitle>
             <AlertDialogDescription>
               只会从 FS Explorer 的项目列表中移除，不会删除磁盘上的任何文件或仓库。
+              {dirtyFile && selectedPath === removing?.path && `「${dirtyFile}」尚未保存，移除后修改将丢失。`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

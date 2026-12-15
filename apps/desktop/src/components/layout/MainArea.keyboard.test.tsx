@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Project } from "@fs-explorer/core"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useFileNavigationStore } from "@/stores/file-navigation"
+import { useLayoutStore } from "@/stores/layout"
 import { useSettingsStore } from "@/stores/settings"
 import { MainArea } from "./MainArea"
 
@@ -17,9 +18,13 @@ const project: Project = {
   isGitRepo: true,
 }
 
+const select = vi.fn()
+const second = { ...project, name: "another", path: "/another" }
+
 vi.mock("@/stores/projects", () => ({
   useProjectsStore: (selector: (state: unknown) => unknown) => selector({
-    projects: [project],
+    projects: [project, second],
+    select,
     selectedPath: project.path,
     statuses: {},
     refreshStatus: vi.fn(),
@@ -40,6 +45,11 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(async () => {
+  select.mockReset()
+  useLayoutStore.setState({
+    mounted: { projects: true, files: true, worktree: true },
+    preferences: useLayoutStore.getInitialState().preferences,
+  })
   useFileNavigationStore.setState({ searchRequest: null })
   useSettingsStore.setState({ isOpen: false, section: "general" })
   container = document.createElement("div")
@@ -53,12 +63,13 @@ afterEach(async () => {
   container.remove()
 })
 
-async function shortcut(key: string, shiftKey = false) {
+async function shortcut(key: string, shiftKey = false, options: KeyboardEventInit = {}) {
   await act(async () => {
     window.dispatchEvent(new KeyboardEvent("keydown", {
       key,
       metaKey: true,
       shiftKey,
+      ...options,
       bubbles: true,
       cancelable: true,
     }))
@@ -70,7 +81,9 @@ describe("MainArea 文件搜索快捷键", () => {
     ["p", false, "files"],
     ["F", true, "content"],
   ])("全局搜索快捷键 key=%s shift=%s", async (key, shift, mode) => {
+    act(() => useLayoutStore.getState().update("files", { collapsed: true }))
     await shortcut(key, shift)
+    expect(useLayoutStore.getState().preferences.files.collapsed).toBe(false)
     expect(useFileNavigationStore.getState().searchRequest).toMatchObject({ repo: "/repo", mode })
     const filesTab = Array.from(container.querySelectorAll<HTMLButtonElement>("[data-slot='tabs-trigger']"))
       .find((tab) => tab.textContent === "文件")!
@@ -108,5 +121,51 @@ describe("MainArea 设置快捷键", () => {
 
     expect(useSettingsStore.getState().isOpen).toBe(false)
     expect(useFileNavigationStore.getState().searchRequest).toMatchObject({ repo: "/repo", mode: "content" })
+  })
+})
+
+describe("MainArea 布局与导航快捷键", () => {
+  it("按模块独立收放，切换不卸载原模块，兼容 Option 改写的按键", async () => {
+    const preferences = () => useLayoutStore.getState().preferences
+    act(() => useLayoutStore.getState().update("worktree", { width: 174, collapsed: false }))
+    await shortcut("∫", false, { altKey: true, code: "KeyB" })
+    expect(preferences().worktree).toEqual({ width: 174, collapsed: true })
+    await shortcut("2", false, { metaKey: false, ctrlKey: true })
+    expect(container.querySelector("[data-active]")?.getAttribute("data-active")).toBe("false")
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("文件")
+    const filesOpen = preferences().files.collapsed
+    await shortcut("b", false, { ctrlKey: true, metaKey: false, altKey: true })
+    expect(preferences().files.collapsed).toBe(!filesOpen)
+    await shortcut("1")
+    await shortcut("b", false, { altKey: true })
+    expect(preferences().worktree).toEqual({ width: 174, collapsed: false })
+    const previous = preferences().projects.collapsed
+    await shortcut("b")
+    expect(preferences().projects.collapsed).toBe(!previous)
+    expect(preferences().worktree.collapsed).toBe(false)
+  })
+
+  it("按项目顺序切换，忽略越界、长按和输入法组合事件", async () => {
+    await shortcut("9", false, { altKey: true })
+    await shortcut("2", false, { altKey: true, repeat: true })
+    await shortcut("2", false, { altKey: true, isComposing: true })
+    expect(select).not.toHaveBeenCalled()
+    await shortcut("™", false, { altKey: true, code: "Digit2" })
+    expect(select).toHaveBeenCalledExactlyOnceWith(second.path)
+  })
+
+  it("快速切换器打开时不触发背景项目快捷键，可用方向键和回车选择", async () => {
+    await shortcut("P", true)
+    const dialog = document.querySelector('[role="dialog"]')
+    const input = dialog?.querySelector("input")
+    expect(input).toBeTruthy()
+    await shortcut("2", false, { altKey: true })
+    expect(select).not.toHaveBeenCalled()
+    for (const key of ["ArrowDown", "Enter"]) {
+      await act(async () => {
+        input!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+      })
+    }
+    expect(select).toHaveBeenCalledExactlyOnceWith(second.path)
   })
 })

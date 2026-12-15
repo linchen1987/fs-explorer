@@ -95,7 +95,7 @@ function TreeNode({
         "group flex h-8 w-full items-center gap-2 pr-2 text-left text-sm transition-colors hover:bg-accent/60 focus-visible:relative focus-visible:z-10 focus-visible:outline-1 focus-visible:outline-ring",
         !directory && selectedPath === node.path && "bg-accent text-accent-foreground shadow-[inset_2px_0_0_var(--primary)]",
       )}
-      style={{ paddingLeft: `${8 + depth * 14}px` }}
+      style={{ paddingLeft: `min(${8 + depth * 14}px, 30%)` }}
       title={conflicted ? `${node.path}（合并冲突）` : node.path}
       aria-expanded={directory ? open : undefined}
       aria-current={!directory && selectedPath === node.path ? "page" : undefined}
@@ -117,7 +117,7 @@ function TreeNode({
       )}
       <span className="min-w-0 truncate">{node.name}</span>
       {(conflicted || measuring || readingMtime || deleting || size !== undefined || mtime !== undefined) && (
-        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 @max-[280px]/pane:max-w-[45%] @max-[280px]/pane:flex-col @max-[280px]/pane:items-end @max-[280px]/pane:gap-0 @max-[280px]/pane:leading-tight">
           {(measuring || readingMtime || deleting) && (
             <LoaderCircle
               className="size-3.5 animate-spin text-muted-foreground"
@@ -128,7 +128,7 @@ function TreeNode({
           )}
           {mtime !== undefined && (
             <span
-              className="text-xs tabular-nums text-muted-foreground"
+              className="max-w-full truncate text-xs tabular-nums text-muted-foreground @max-[280px]/pane:text-[10px]"
               title={`修改时间：${exactMtime(mtime)}`}
               aria-label={`${node.name}修改时间 ${exactMtime(mtime)}`}
             >
@@ -137,7 +137,7 @@ function TreeNode({
           )}
           {size !== undefined && (
             <span
-              className="text-xs tabular-nums text-muted-foreground"
+              className="max-w-full truncate text-xs tabular-nums text-muted-foreground @max-[280px]/pane:text-[10px]"
               title={exactFileSize(size)}
               aria-label={`${node.name}大小 ${exactFileSize(size)}`}
             >
@@ -236,7 +236,7 @@ function DirectoryNodes({
 
   if (page.error) {
     return (
-      <div className="px-3 py-2 text-xs text-muted-foreground" style={{ paddingLeft: `${8 + depth * 14}px` }}>
+      <div className="px-3 py-2 text-xs text-muted-foreground" style={{ paddingLeft: `min(${8 + depth * 14}px, 30%)` }}>
         <p className="text-destructive">目录读取失败</p>
         <p className="mt-1 break-all" title={page.error}>{page.error}</p>
         <button type="button" className="mt-1 underline hover:text-foreground" onClick={page.reload}>
@@ -248,7 +248,7 @@ function DirectoryNodes({
 
   if (!page.data) {
     return (
-      <p className="px-3 py-2 text-xs text-muted-foreground" style={{ paddingLeft: `${8 + depth * 14}px` }}>
+      <p className="px-3 py-2 text-xs text-muted-foreground" style={{ paddingLeft: `min(${8 + depth * 14}px, 30%)` }}>
         正在读取目录…
       </p>
     )
@@ -277,7 +277,7 @@ function DirectoryNodes({
         </button>
       )}
       {page.data.total === 0 && (
-        <p className="px-3 py-2 text-xs text-muted-foreground" style={{ paddingLeft: `${8 + depth * 14}px` }}>
+        <p className="px-3 py-2 text-xs text-muted-foreground" style={{ paddingLeft: `min(${8 + depth * 14}px, 30%)` }}>
           {parentPath ? "空目录" : "没有可显示的文件"}
         </p>
       )}
@@ -397,9 +397,9 @@ export function FileTree({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 @max-[186px]/pane:gap-1 @max-[186px]/pane:px-1.5">
         <div className="flex min-w-0 flex-col">
-          <span className="truncate text-sm font-medium">项目文件</span>
+          <span className="truncate text-sm font-medium"><span className="@max-[160px]/pane:hidden">项目</span>文件</span>
           {(projectSize !== undefined || projectMeasuring) && (
             <span
               className="truncate text-xs tabular-nums text-muted-foreground"

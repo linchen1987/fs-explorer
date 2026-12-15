@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useState } from "react"
 import {
   ArrowDown,
   ArrowUp,
+  ChevronsUpDown,
   Folder,
   FolderGit2,
   GitBranch,
@@ -23,7 +24,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { CenterHint } from "@/components/CenterHint"
-import { MODULES } from "@/modules/registry"
+import { navigationBlocked, ShortcutIcon } from "./ShortcutHints"
+import { SidebarToggle } from "./SidebarSplit"
+import { ProjectSwitcher } from "./ProjectSwitcher"
+import { useLayoutStore } from "@/stores/layout"
+import { MODULES, type ModuleDef } from "@/modules/registry"
 import { SettingsPage } from "@/modules/settings/SettingsPage"
 import { useProjectsStore, useSelectedProject } from "@/stores/projects"
 import { useFileNavigationStore } from "@/stores/file-navigation"
@@ -76,7 +81,10 @@ export function MainArea() {
   const project = useSelectedProject()
   const status = useProjectsStore((s) => project ? s.statuses[project.path] : undefined)
   const refreshStatus = useProjectsStore((s) => s.refreshStatus)
-  const [active, setActive] = useState<string>(MODULES[0].id)
+  const projects = useProjectsStore((s) => s.projects)
+  const select = useProjectsStore((s) => s.select)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [active, setActive] = useState<ModuleDef["id"]>(MODULES[0].id)
   const terminalOpen = useTerminalStore((s) => s.visible)
   const toggleTerminal = useTerminalStore((s) => s.toggle)
   const settingsOpen = useSettingsStore((s) => s.isOpen)
@@ -102,10 +110,15 @@ export function MainArea() {
     toggleTerminal(project)
   }, [project, toggleTerminal])
 
+  const switchProject = useCallback((path: string) => {
+    closeSettings()
+    select(path)
+  }, [closeSettings, select])
+
   const activateModule = useCallback((id: string) => {
     const module = MODULES.find((item) => item.id === id)
-    if (!repo || (!isGitRepo && module?.requiresGit)) return
-    setActive(id)
+    if (!repo || !module || (!isGitRepo && module.requiresGit)) return
+    setActive(module.id)
     setMounted((current) => ({
       repo,
       ids: [...new Set([
@@ -121,94 +134,119 @@ export function MainArea() {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (settingsOpen && event.key === "Escape" && !event.repeat) {
+      if (event.defaultPrevented || event.isComposing) return
+      const escapeSettings = settingsOpen && event.key === "Escape"
+      if (!escapeSettings && !event.metaKey && !event.ctrlKey) return
+      // 弹窗和菜单有自己的按键行为，保留刷新拦截以免重载整个 WebView。
+      if (navigationBlocked()) {
+        if (event.key.toLowerCase() === "r" && !event.shiftKey && !event.altKey) event.preventDefault()
+        return
+      }
+      if (escapeSettings && !event.repeat) {
         event.preventDefault()
-        event.stopPropagation()
         closeSettings()
         return
       }
 
-      const command = event.metaKey || event.ctrlKey
-      if (command && !event.altKey && !event.repeat) {
-        const key = event.key.toLowerCase()
-        if (key === "," && !event.shiftKey) {
-          event.preventDefault()
-          event.stopPropagation()
-          toggleSettings()
-          return
-        }
-        const searchMode = key === "p" && !event.shiftKey
-          ? "files" as const
-          : key === "f" && event.shiftKey
-            ? "content" as const
-            : null
-        if (searchMode && repo) {
-          event.preventDefault()
-          event.stopPropagation()
-          closeSettings()
-          openSearch(repo, searchMode)
-          activateModule("files")
-          return
-        }
-      }
-
-      if (
-        (event.code === "Backquote" || event.key.toLowerCase() === "j")
-        && !event.altKey
-        && !event.shiftKey
-        && !event.repeat
-        && (event.metaKey || event.ctrlKey)
-      ) {
+      // Option 会改变 macOS 上的 event.key（例如 ⌥B 变为 ∫）。
+      const key = event.metaKey && event.altKey && /^(Digit[1-9]|KeyB)$/.test(event.code)
+        ? event.code.slice(-1).toLowerCase()
+        : event.key.toLowerCase()
+      const run = (action: () => void) => {
         event.preventDefault()
         event.stopPropagation()
-        handleToggleTerminal()
+        if (!event.repeat) action()
+      }
+      if (!event.shiftKey && key === "b") {
+        // 终端内的 Ctrl+B 留给 readline / tmux。
+        if (!event.metaKey && !event.altKey && event.target instanceof Element && event.target.closest(".xterm")) return
+        const id = event.altKey ? (settingsOpen ? "settings" : activeModule) : "projects"
+        const layout = useLayoutStore.getState()
+        if (layout.mounted[id]) run(() => layout.toggle(id))
         return
       }
-
-      if (
-        event.key.toLowerCase() !== "r"
-        || event.altKey
-        || event.shiftKey
-        || (!event.metaKey && !event.ctrlKey)
-      ) return
-
-      // 阻止 WebView 整页重载，只刷新当前项目的数据。
-      event.preventDefault()
-      if (!settingsOpen) refresh()
+      if (!event.shiftKey && /^[1-9]$/.test(key)) {
+        const index = Number(key) - 1
+        if (event.altKey) {
+          const target = projects[index]
+          if (target) run(() => switchProject(target.path))
+        } else {
+          const target = MODULES[index]
+          if (repo && target && (isGitRepo || !target.requiresGit)) {
+            run(() => {
+              closeSettings()
+              activateModule(target.id)
+            })
+          }
+        }
+        return
+      }
+      if (event.altKey) return
+      if (key === "p" && event.shiftKey && projects.length) {
+        run(() => setSwitcherOpen(true))
+      } else if (repo && ((key === "p" && !event.shiftKey) || (key === "f" && event.shiftKey))) {
+        run(() => {
+          closeSettings()
+          useLayoutStore.getState().update("files", { collapsed: false })
+          openSearch(repo, key === "p" ? "files" : "content")
+          activateModule("files")
+        })
+      } else if (!event.shiftKey) {
+        if (key === ",") run(toggleSettings)
+        else if (event.code === "Backquote" || key === "j") run(handleToggleTerminal)
+        // 阻止 WebView 整页重载，只刷新当前项目的数据。
+        else if (key === "r") run(() => { if (!settingsOpen) refresh() })
+      }
     }
     // 使用捕获阶段，确保编辑器获得焦点时也能响应快捷键。
     window.addEventListener("keydown", handleKeyDown, true)
     return () => window.removeEventListener("keydown", handleKeyDown, true)
-  }, [activateModule, closeSettings, handleToggleTerminal, openSearch, refresh, repo, settingsOpen, toggleSettings])
+  }, [
+    activateModule, activeModule, closeSettings, handleToggleTerminal, isGitRepo, openSearch,
+    projects, refresh, repo, settingsOpen, switchProject, toggleSettings,
+  ])
 
   const mountedIds = mounted.repo === repo ? mounted.ids : [activeModule]
   const st = status && "ok" in status ? status.ok : null
   const content = !project ? (
-    <div className="h-full bg-background">
+    <div className="relative h-full bg-background">
+      <div className="absolute top-2.5 left-3"><SidebarToggle id="projects" /></div>
       <Welcome />
     </div>
   ) : (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* 项目头部 */}
-      <header className="flex h-13 shrink-0 items-center gap-2.5 border-b px-4">
-        {project.isGitRepo ? (
-          <FolderGit2 className="size-4 shrink-0 text-muted-foreground" />
-        ) : (
-          <Folder className="size-4 shrink-0 text-muted-foreground" />
-        )}
-        <span className="shrink-0 text-[15px] font-semibold tracking-tight">{project.name}</span>
-        <span
-          className="min-w-0 truncate text-xs text-muted-foreground"
-          title={project.path}
-        >
+      <header className="flex h-13 shrink-0 items-center gap-2.5 border-b px-3">
+        <SidebarToggle id="projects" />
+        <span className="h-4 w-px shrink-0 bg-border" />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="max-w-[32%] gap-2 px-1.5 text-[15px] font-semibold tracking-tight text-foreground"
+              aria-keyshortcuts="Meta+Shift+P Control+Shift+P"
+              aria-haspopup="dialog"
+              onClick={() => setSwitcherOpen(true)}
+            >
+              {project.isGitRepo ? <FolderGit2 /> : <Folder />}
+              <span className="truncate">{project.name}</span>
+              <ChevronsUpDown className="size-3.5 text-muted-foreground" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>切换项目（⌘⇧P / Ctrl+Shift+P）</TooltipContent>
+        </Tooltip>
+        <span className="min-w-0 truncate text-xs text-muted-foreground" title={project.path}>
           {project.path}
         </span>
         {st && (
-          <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <GitBranch className="size-3" />
-            {st.detached
-              ? `分离头指针 ${st.headSha?.slice(0, 7) ?? ""}`
-              : st.branch ?? "—"}
+          <span className="flex min-w-0 max-w-[42%] items-center gap-1.5 text-xs text-muted-foreground">
+            <GitBranch className="size-3 shrink-0" />
+            <span className="truncate" title={st.branch ?? undefined}>
+              {st.detached
+                ? `分离头指针 ${st.headSha?.slice(0, 7) ?? ""}`
+                : st.branch ?? "—"}
+            </span>
             {st.ahead != null && st.ahead > 0 && (
               <span className="flex items-center">
                 <ArrowUp className="size-3" />
@@ -268,17 +306,22 @@ export function MainArea() {
           onValueChange={activateModule}
           className="flex min-h-0 flex-1 flex-col gap-0"
         >
-          <div className="shrink-0 border-b px-4 py-1.5">
+          <div className="flex shrink-0 items-center gap-2.5 border-b px-3 py-1.5">
+            <SidebarToggle id={activeModule} />
+            <span className="h-4 w-px shrink-0 bg-border" />
             <TabsList className="h-9 gap-1">
-              {MODULES.map((m) => (
+              {MODULES.map((m, index) => (
                 <TabsTrigger
                   key={m.id}
                   value={m.id}
                   disabled={!isGitRepo && m.requiresGit}
-                  title={!isGitRepo && m.requiresGit ? "当前目录不是 Git 仓库" : undefined}
+                  aria-keyshortcuts={`Meta+${index + 1} Control+${index + 1}`}
+                  title={!isGitRepo && m.requiresGit ? "当前目录不是 Git 仓库" : `${m.title}（⌘${index + 1} / Ctrl+${index + 1}）`}
                   className="gap-2 px-3.5"
                 >
-                  <m.icon className="size-4" />
+                  <ShortcutIcon scope="modules" number={index + 1}>
+                    <m.icon className="size-4" />
+                  </ShortcutIcon>
                   {m.title}
                 </TabsTrigger>
               ))}
@@ -311,6 +354,7 @@ export function MainArea() {
         {content}
       </div>
       {settingsOpen && <SettingsPage />}
+      <ProjectSwitcher open={switcherOpen} onOpenChange={setSwitcherOpen} onSelect={switchProject} />
     </div>
   )
 }

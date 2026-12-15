@@ -2,6 +2,7 @@ import type { ProjectFileContent } from "@fs-explorer/core"
 import { ArrowLeft, ArrowRight, Code2, Copy, Eye, FileCode2 } from "lucide-react"
 import { toast } from "sonner"
 import { errText } from "@/lib/async"
+import { RestoreSidebar } from "@/components/layout/SidebarSplit"
 import { CenterHint } from "@/components/CenterHint"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -58,7 +59,9 @@ export function FileViewer({
         icon={FileCode2}
         title="选择一个文件"
         desc="查看文本、代码、Markdown、HTML、SVG、图片或视频。"
-      />
+      >
+        <RestoreSidebar id="files" />
+      </CenterHint>
     )
   }
 
@@ -76,8 +79,8 @@ export function FileViewer({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b bg-card/20 px-4">
+    <div className="@container/viewer flex h-full min-h-0 flex-col">
+      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b bg-card/20 px-4 @max-[480px]/viewer:gap-1 @max-[480px]/viewer:px-1.5">
         <div className="flex shrink-0 items-center gap-0.5">
           <Button
             variant="ghost"
@@ -100,7 +103,7 @@ export function FileViewer({
             <ArrowRight />
           </Button>
         </div>
-        <FileCode2 className="size-4 shrink-0 text-muted-foreground" />
+        <FileCode2 className="size-4 shrink-0 text-muted-foreground @max-[480px]/viewer:hidden" />
         <span
           className="min-w-0 flex-1 cursor-text select-text truncate text-sm font-medium"
           title={currentPath}
@@ -129,7 +132,7 @@ export function FileViewer({
           </span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {file && <span className="text-xs tabular-nums text-muted-foreground">{formatFileSize(file.size)}</span>}
+          {file && <span className="text-xs tabular-nums text-muted-foreground @max-[480px]/viewer:hidden">{formatFileSize(file.size)}</span>}
           {canPreview && (
             <Tabs
               value={mode}
@@ -140,7 +143,7 @@ export function FileViewer({
             >
               <TabsList className="h-7">
                 <TabsTrigger value="code" className="gap-1 px-2 text-xs">
-                  <Code2 /> 代码
+                  <Code2 /><span className="@max-[400px]/viewer:sr-only">代码</span>
                 </TabsTrigger>
                 <TabsTrigger
                   value="preview"
@@ -149,7 +152,7 @@ export function FileViewer({
                     ? "运行网页脚本，允许联网和读取当前目录下的站点资源。仅预览可信文件。"
                     : "预览"}
                 >
-                  <Eye /> 预览
+                  <Eye /><span className="@max-[400px]/viewer:sr-only">预览</span>
                 </TabsTrigger>
               </TabsList>
             </Tabs>

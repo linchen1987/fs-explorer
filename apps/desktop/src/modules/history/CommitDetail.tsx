@@ -51,7 +51,7 @@ export function CommitDetail({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="@container/pane flex h-full min-h-0 flex-col">
       <div className="shrink-0 space-y-2 border-b px-4 py-3">
         <div className="flex items-start gap-2">
           <GitCommitHorizontal className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -87,8 +87,8 @@ export function CommitDetail({
       <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
         <ResizablePanel defaultSize="30%" minSize="80px" maxSize="70%">
           <div className="flex h-full min-h-0 flex-col">
-            <div className="flex h-10 shrink-0 items-center gap-2 border-b bg-panel px-3 text-xs text-muted-foreground">
-              <span>
+            <div className="flex h-10 shrink-0 items-center gap-2 border-b bg-panel px-3 text-xs text-muted-foreground @max-[370px]/pane:px-1.5">
+              <span className="truncate">
                 变更文件{" "}
                 <span className="font-medium text-foreground">{files.length}</span>
               </span>

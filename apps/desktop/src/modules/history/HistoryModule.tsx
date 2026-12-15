@@ -7,11 +7,7 @@ import { ipc } from "@/lib/ipc"
 import { CenterHint } from "@/components/CenterHint"
 import { BranchCombobox } from "@/components/branch-combobox"
 import { Skeleton } from "@/components/ui/skeleton"
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@/components/ui/resizable"
+import { SidebarSplit } from "@/components/layout/SidebarSplit"
 import type { ModuleProps } from "@/modules/registry"
 import { CommitDetail } from "./CommitDetail"
 import { HistoryList } from "./HistoryList"
@@ -270,41 +266,37 @@ export function HistoryModule({ project }: ModuleProps) {
             desc={revision === null ? "所有分支均无提交。" : `分支 ${revision ?? ""} 没有提交。`}
           />
         ) : (
-          <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-            <ResizablePanel defaultSize="45%" minSize="30%" maxSize="70%">
-              <HistoryList
-                commits={history.commits}
-                selectedSha={selectedCommit?.sha ?? null}
-                onSelect={selectCommit}
-                hasMore={history.hasMore}
-                loadingMore={history.loadingMore}
-                loadMoreError={history.error}
-                onLoadMore={loadMore}
+          <SidebarSplit id="history" sidebar={
+            <HistoryList
+              commits={history.commits}
+              selectedSha={selectedCommit?.sha ?? null}
+              onSelect={selectCommit}
+              hasMore={history.hasMore}
+              loadingMore={history.loadingMore}
+              loadMoreError={history.error}
+              onLoadMore={loadMore}
+            />
+          }>
+            {selectedCommit ? (
+              <CommitDetail
+                commit={selectedCommit}
+                changes={changes}
+                changesLoading={changesRequest.loading}
+                changesError={changesRequest.error}
+                selectedFile={selectedFile}
+                onSelectFile={setFileSelPath}
+                diffText={diffText}
+                diffLoading={diffRequest.loading && selectedFile !== null}
+                diffError={diffRequest.error}
               />
-            </ResizablePanel>
-            <ResizableHandle />
-            <ResizablePanel defaultSize="55%">
-              {selectedCommit ? (
-                <CommitDetail
-                  commit={selectedCommit}
-                  changes={changes}
-                  changesLoading={changesRequest.loading}
-                  changesError={changesRequest.error}
-                  selectedFile={selectedFile}
-                  onSelectFile={setFileSelPath}
-                  diffText={diffText}
-                  diffLoading={diffRequest.loading && selectedFile !== null}
-                  diffError={diffRequest.error}
-                />
-              ) : (
-                <CenterHint
-                  icon={GitCommitHorizontal}
-                  title="选择一条提交"
-                  desc="查看提交的文件变化与 Diff。"
-                />
-              )}
-            </ResizablePanel>
-          </ResizablePanelGroup>
+            ) : (
+              <CenterHint
+                icon={GitCommitHorizontal}
+                title="选择一条提交"
+                desc="查看提交的文件变化与 Diff。"
+              />
+            )}
+          </SidebarSplit>
         )}
       </div>
     </div>

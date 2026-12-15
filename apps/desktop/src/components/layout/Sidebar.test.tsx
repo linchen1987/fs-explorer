@@ -102,6 +102,8 @@ beforeEach(async () => {
   useProjectsStore.setState({
     projects,
     selectedPath: projects[0].path,
+    dirtyFile: null,
+    pendingSelection: null,
     statuses: {},
     statusLoading: {},
     gitVersion: "git version 2.51.0",
@@ -228,5 +230,45 @@ describe("Sidebar 项目重命名", () => {
     expect(useProjectsStore.getState().projects.map((project) => project.name))
       .toEqual(["客户端前端", "second", "third"])
     expect(useProjectsStore.getState().selectedPath).toBe(projects[0].path)
+  })
+})
+
+describe("Sidebar 项目切换", () => {
+  it("单行显示项目名，保留改动标识且不展示分支", () => {
+    const path = projects[0].path
+    act(() => useProjectsStore.setState({
+      statuses: {
+        [path]: {
+          ok: {
+            branch: "feature/long-branch",
+            headSha: null, detached: false, upstream: null, ahead: null, behind: null,
+            entries: [{
+              path: "app.ts", oldPath: null, indexStatus: ".", worktreeStatus: "M",
+              untracked: false, conflicted: false,
+            }],
+          },
+        },
+      },
+    }))
+    expect(item(path).textContent).toContain("first")
+    expect(item(path).textContent).not.toContain("feature/long-branch")
+    expect(item(path).querySelector('[title="有未提交改动"]')).not.toBeNull()
+  })
+
+  it("未保存时允许取消切换，确认后才打开新项目", async () => {
+    act(() => useProjectsStore.setState({ dirtyFile: "draft.ts" }))
+    const state = useProjectsStore.getState
+    await click(item(projects[1].path))
+    expect(state().selectedPath).toBe(projects[0].path)
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("draft.ts")
+    await click(document.querySelector('[role="alertdialog"] button')!)
+    expect(state().pendingSelection).toBeNull()
+    expect(state().selectedPath).toBe(projects[0].path)
+    await click(item(projects[1].path))
+    const confirm = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button'))
+      .find((button) => button.textContent === "放弃并切换")
+    await click(confirm!)
+    expect(state().selectedPath).toBe(projects[1].path)
+    expect(state().pendingSelection).toBeNull()
   })
 })

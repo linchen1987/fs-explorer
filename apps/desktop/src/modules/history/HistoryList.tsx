@@ -27,7 +27,9 @@ function GraphCell({ row, width }: { row: CommitGraphRow; width: number }) {
     <svg
       width={width}
       height={ROW_HEIGHT}
-      className="shrink-0 select-none"
+      viewBox={`0 0 ${width} ${ROW_HEIGHT}`}
+      preserveAspectRatio="none"
+      className="max-w-[32%] shrink-0 select-none @max-[200px]/pane:hidden"
       aria-hidden="true"
     >
       {row.segments.map((segment, index) => {
@@ -70,7 +72,7 @@ function RefLabels({ refs }: { refs: string[] }) {
   const visible = refs.slice(0, 2)
   return (
     <span
-      className="flex shrink-0 items-center gap-1"
+      className="flex max-w-[55%] shrink-0 items-center gap-1 @max-[360px]/pane:hidden"
       title={refs.join("\n")}
     >
       {visible.map((ref) => (
@@ -114,10 +116,7 @@ export function HistoryList({
 
   return (
     <div className="h-full min-h-0 overflow-auto">
-      <div
-        className="min-h-full w-full"
-        style={{ minWidth: graphWidth + 290 }}
-      >
+      <div className="min-h-full w-full">
         {commits.map((commit, index) => {
           const row = graph.rows[index]
           const active = commit.sha === selectedSha
@@ -135,7 +134,7 @@ export function HistoryList({
               title={commit.subject}
             >
               <GraphCell row={row} width={graphWidth} />
-              <span className="min-w-0 flex-1 px-3 py-2">
+              <span className="min-w-0 flex-1 px-3 py-2 @max-[300px]/pane:px-2">
                 <span className="flex h-6 min-w-0 items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">
                     {commit.subject}
@@ -148,7 +147,7 @@ export function HistoryList({
                   </span>
                   <span aria-hidden>·</span>
                   <span className="min-w-0 truncate">{commit.authorName}</span>
-                  <span className="ml-auto shrink-0" title={fullDate}>
+                  <span className="ml-auto shrink-0 @max-[270px]/pane:hidden" title={fullDate}>
                     {timeAgo(commit.timestamp)}
                   </span>
                 </span>
@@ -167,6 +166,7 @@ export function HistoryList({
             <Button
               variant="ghost"
               size="sm"
+              className="@max-[180px]/pane:px-1"
               onClick={onLoadMore}
               disabled={loadingMore}
             >

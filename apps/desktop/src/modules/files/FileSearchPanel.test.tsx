@@ -1,4 +1,5 @@
 /** @vitest-environment happy-dom */
+import { Storage } from "happy-dom"
 import { act, createRef } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -63,7 +64,7 @@ async function finishDebounce() {
 beforeEach(async () => {
   vi.useFakeTimers()
   vi.clearAllMocks()
-  window.localStorage.clear()
+  vi.stubGlobal("localStorage", new Storage())
   useFileNavigationStore.setState({ searchRequest: null })
   mocks.listProjectDirectory.mockImplementation((_repo: string, parent: string) => {
     if (parent === "src") {
@@ -113,6 +114,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 

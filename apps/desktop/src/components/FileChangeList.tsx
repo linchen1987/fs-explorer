@@ -21,20 +21,22 @@ export function FileListViewModeToggle({
       <Button
         variant={value === "tree" ? "secondary" : "ghost"}
         size="xs"
+        className="@max-[310px]/pane:size-7 @max-[310px]/pane:px-0"
         title="树形展示"
         aria-pressed={value === "tree"}
         onClick={() => onChange("tree")}
       >
-        <ListTree /> 树形
+        <ListTree /><span className="@max-[310px]/pane:sr-only">树形</span>
       </Button>
       <Button
         variant={value === "flat" ? "secondary" : "ghost"}
         size="xs"
+        className="@max-[310px]/pane:size-7 @max-[310px]/pane:px-0"
         title="平铺展示"
         aria-pressed={value === "flat"}
         onClick={() => onChange("flat")}
       >
-        <List /> 平铺
+        <List /><span className="@max-[310px]/pane:sr-only">平铺</span>
       </Button>
     </div>
   )
@@ -61,10 +63,10 @@ function FileChangeRow({
       onClick={() => onSelect(file.newPath)}
       className={cn(
         "flex h-9 w-full cursor-pointer items-center gap-2 text-left text-sm transition-colors hover:bg-accent/60",
-        onOpenFile ? "pr-9" : "pr-3",
+        onOpenFile ? "pr-9 @max-[240px]/pane:pr-1.5" : "pr-3",
         active && "bg-accent text-accent-foreground shadow-[inset_2px_0_0_var(--primary)]",
       )}
-      style={{ paddingLeft: `${12 + depth * 14}px` }}
+      style={{ paddingLeft: `min(${12 + depth * 14}px, 24%)` }}
       title={file.oldPath ? `${file.oldPath} → ${file.newPath}` : file.newPath}
     >
       <StatusBadge status={file.status} />
@@ -73,7 +75,7 @@ function FileChangeRow({
       ) : (
         <span className="min-w-0 flex-1 truncate">{displayName}</span>
       )}
-      <StatDelta additions={file.additions} deletions={file.deletions} />
+      <span className="@max-[240px]/pane:hidden"><StatDelta additions={file.additions} deletions={file.deletions} /></span>
     </button>
   )
 
@@ -84,7 +86,7 @@ function FileChangeRow({
       <Button
         variant="ghost"
         size="icon-xs"
-        className="absolute top-1 right-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100"
+        className="absolute top-1 right-1 @max-[240px]/pane:bg-card opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100"
         title="在文件中打开"
         aria-label={`在文件中打开 ${file.newPath}`}
         onClick={() => onOpenFile(file.newPath)}
@@ -122,7 +124,7 @@ function FileChangeDirectoryRow({
     <button
       type="button"
       className="flex h-9 w-full items-center gap-1.5 pr-3 text-left text-sm transition-colors hover:bg-accent/60"
-      style={{ paddingLeft: `${12 + depth * 14}px` }}
+      style={{ paddingLeft: `min(${12 + depth * 14}px, 24%)` }}
       title={node.path}
       aria-label={`${open ? "收起" : "展开"}目录 ${node.path}`}
       aria-expanded={open}

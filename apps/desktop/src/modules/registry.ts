@@ -1,4 +1,5 @@
 import { lazy } from "react"
+import type { SidebarId } from "@/stores/layout"
 import type { LucideIcon } from "lucide-react"
 import { FileDiff, FolderTree, GitCompare, History } from "lucide-react"
 import type { Project } from "@fs-explorer/core"
@@ -16,7 +17,7 @@ export interface ModuleProps {
 }
 
 export interface ModuleDef {
-  id: string
+  id: Exclude<SidebarId, "projects" | "settings">
   title: string
   icon: LucideIcon
   component: React.ComponentType<ModuleProps>
