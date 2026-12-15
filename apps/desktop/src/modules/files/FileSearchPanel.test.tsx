@@ -15,7 +15,6 @@ const mocks = vi.hoisted(() => ({
   searchProjectContent: vi.fn(),
   onSelect: vi.fn(),
   onOpenMatch: vi.fn(),
-  onLoadingChange: vi.fn(),
 }))
 
 vi.mock("@/lib/ipc", () => ({
@@ -106,7 +105,6 @@ beforeEach(async () => {
       onTreeKeyDown={() => {}}
       onSelect={mocks.onSelect}
       onOpenMatch={mocks.onOpenMatch}
-      onLoadingChange={mocks.onLoadingChange}
     />,
   ))
 })

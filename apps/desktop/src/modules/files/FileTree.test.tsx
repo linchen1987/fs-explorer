@@ -17,7 +17,6 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   onSelect: vi.fn(),
   onOpenMatch: vi.fn(),
-  onRefresh: vi.fn(),
   onPathDeleted: vi.fn(),
 }))
 
@@ -108,7 +107,6 @@ beforeEach(async () => {
       conflictedPaths={new Set()}
       onSelect={mocks.onSelect}
       onOpenMatch={mocks.onOpenMatch}
-      onRefresh={mocks.onRefresh}
       onPathDeleted={mocks.onPathDeleted}
     />,
   ))

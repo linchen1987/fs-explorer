@@ -110,7 +110,6 @@ interface FileSearchPanelProps {
   onTreeKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void
   onSelect: (path: string) => void
   onOpenMatch: (path: string, match: ContentSearchMatch) => void
-  onLoadingChange: (loading: boolean) => void
 }
 
 export function FileSearchPanel({
@@ -123,7 +122,6 @@ export function FileSearchPanel({
   onTreeKeyDown,
   onSelect,
   onOpenMatch,
-  onLoadingChange,
 }: FileSearchPanelProps) {
   const [mode, setMode] = useState<FileSearchMode>("files")
   const [query, setQuery] = useState("")
@@ -173,10 +171,6 @@ export function FileSearchPanel({
   }), [mode, preferences])
   const search = useProjectSearch(repo, mode, pathMode ? "" : query, options, revision)
   const loading = pathMode ? pathCompletion.loading : search.loading
-
-  useEffect(() => {
-    onLoadingChange(loading)
-  }, [loading, onLoadingChange])
 
   useEffect(() => {
     setActivePathIndex(0)

@@ -273,7 +273,6 @@ export function FilesModule({ project, active }: ModuleProps) {
           conflictedPaths={conflictedPaths}
           onSelect={selectFile}
           onOpenMatch={selectFile}
-          onRefresh={() => setFilesRevision((current) => current + 1)}
           onPathDeleted={handlePathDeleted}
         />
       }>

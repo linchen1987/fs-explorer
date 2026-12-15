@@ -11,6 +11,7 @@ import { Sidebar } from "./Sidebar"
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const mocks = vi.hoisted(() => ({
+  getWorktreeStatus: vi.fn(),
   renameProject: vi.fn(),
   reorderProjects: vi.fn(),
   restartApp: vi.fn(),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/ipc", () => ({
   ipc: {
+    getWorktreeStatus: mocks.getWorktreeStatus,
     renameProject: mocks.renameProject,
     reorderProjects: mocks.reorderProjects,
     restartApp: mocks.restartApp,
@@ -133,6 +135,21 @@ afterEach(async () => {
   root = undefined
   container.remove()
   vi.restoreAllMocks()
+})
+
+it("仅从项目列表右键菜单刷新所有项目状态，保留当前选择", async () => {
+  mocks.getWorktreeStatus.mockResolvedValue({ entries: [] })
+  expect(container.textContent).not.toContain("刷新所有项目状态")
+  await act(async () => {
+    item(projects[1].path).dispatchEvent(new MouseEvent("contextmenu", {
+      bubbles: true, cancelable: true, button: 2,
+    }))
+  })
+  const refresh = document.querySelector<HTMLElement>('[role="menuitem"]')
+  expect(refresh?.textContent?.trim()).toBe("刷新所有项目状态")
+  await click(refresh!)
+  expect(mocks.getWorktreeStatus.mock.calls).toEqual(projects.map(({ path }) => [path]))
+  expect(useProjectsStore.getState().selectedPath).toBe(projects[0].path)
 })
 
 describe("Sidebar 底部操作", () => {

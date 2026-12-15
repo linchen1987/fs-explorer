@@ -448,40 +448,42 @@ function AboutSettings() {
           label="Git"
           description="使用系统中安装的 Git 执行仓库操作，不依赖 libgit2。"
         >
-          {gitVersionLoading ? (
-            <span className="flex items-center gap-2 text-xs text-muted-foreground">
-              <LoaderCircle className="size-3.5 animate-spin" />
-              正在检测…
-            </span>
-          ) : gitVersionError ? (
-            <>
+          <div className="flex items-center gap-1.5">
+            {gitVersionLoading ? (
+              <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                <LoaderCircle className="size-3.5 animate-spin" />
+                正在检测…
+              </span>
+            ) : gitVersionError ? (
               <span className="flex items-center gap-1.5 text-sm text-destructive">
                 <CircleAlert className="size-4" />
                 Git 不可用
               </span>
-              <span className="max-w-md break-all text-right text-xs text-destructive/80">
-                {gitVersionError}
+            ) : gitVersion ? (
+              <span className="flex items-center gap-1.5 text-sm text-success">
+                <Check className="size-4" />
+                可用
               </span>
-            </>
-          ) : gitVersion ? (
-            <span className="flex items-center gap-1.5 text-sm text-success">
-              <Check className="size-4" />
-              可用
+            ) : (
+              <span className="text-xs text-muted-foreground">尚未检测</span>
+            )}
+            {!gitVersionLoading && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="重新检测 Git"
+                title="重新检测 Git"
+                onClick={() => void refreshGitVersion()}
+              >
+                <RefreshCw />
+              </Button>
+            )}
+          </div>
+          {!gitVersionLoading && gitVersionError && (
+            <span className="max-w-md break-all text-right text-xs text-destructive/80">
+              {gitVersionError}
             </span>
-          ) : (
-            <span className="text-xs text-muted-foreground">尚未检测</span>
-          )}
-          {!gitVersionLoading && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="-mr-2"
-              onClick={() => void refreshGitVersion()}
-            >
-              <RefreshCw />
-              重新检测
-            </Button>
           )}
         </SettingsRow>
         {gitVersion && !gitVersionError && (

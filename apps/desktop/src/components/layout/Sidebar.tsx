@@ -37,6 +37,12 @@ import { ipc } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -296,71 +302,69 @@ export function Sidebar() {
       <div className="flex h-13 shrink-0 items-center gap-2 px-3 @max-[210px]/pane:px-2 @max-[150px]/pane:gap-0.5">
         <img src={logoUrl} alt="" draggable={false} className="size-5.5 shrink-0 select-none" />
         <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight @max-[210px]/pane:sr-only">FS Explorer</span>
-        <div className="ml-auto flex items-center gap-0.5">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" onClick={() => refreshStatuses()}>
-                <RefreshCw />
-                <span className="sr-only">刷新所有项目状态</span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>刷新所有项目状态</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" onClick={handleAdd}>
-                <Plus />
-                <span className="sr-only">添加项目</span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>添加项目（本地目录）</TooltipContent>
-          </Tooltip>
-        </div>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={handleAdd}>
+              <Plus />
+              <span className="sr-only">添加项目</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>添加项目（本地目录）</TooltipContent>
+        </Tooltip>
       </div>
 
       <div className="px-4 pt-1 pb-2 @max-[170px]/pane:px-2 text-xs font-medium tracking-[0.03em] text-muted-foreground">
         项目 · {projects.length}
       </div>
 
-      <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragEnd={handleDragEnd}
-          accessibility={{
-            screenReaderInstructions: {
-              draggable: "按空格键或回车键开始排序，使用方向键移动，再按一次确认，按 Escape 取消。",
-            },
-          }}
-        >
-          <SortableContext
-            items={projects.map((p) => p.path)}
-            strategy={verticalListSortingStrategy}
-          >
-            <div className="flex flex-col gap-0.5 px-2 pb-3 @max-[170px]/pane:px-1">
-              {projects.length === 0 ? (
-                <div className="px-2 py-6 text-center text-xs leading-relaxed text-muted-foreground">
-                  还没有项目
-                  <br />
-                  点击右上角 <Plus className="inline size-3" /> 添加一个
-                  <br />
-                  本地目录（支持普通目录）
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
+              accessibility={{
+                screenReaderInstructions: {
+                  draggable: "按空格键或回车键开始排序，使用方向键移动，再按一次确认，按 Escape 取消。",
+                },
+              }}
+            >
+              <SortableContext
+                items={projects.map((p) => p.path)}
+                strategy={verticalListSortingStrategy}
+              >
+                <div className="flex flex-col gap-0.5 px-2 pb-3 @max-[170px]/pane:px-1">
+                  {projects.length === 0 ? (
+                    <div className="px-2 py-6 text-center text-xs leading-relaxed text-muted-foreground">
+                      还没有项目
+                      <br />
+                      点击右上角 <Plus className="inline size-3" /> 添加一个
+                      <br />
+                      本地目录（支持普通目录）
+                    </div>
+                  ) : (
+                    projects.map((p, index) => (
+                      <ProjectListItem
+                        number={index + 1}
+                        key={p.path}
+                        project={p}
+                        onAskRename={handleAskRename}
+                        onAskRemove={setRemoving}
+                      />
+                    ))
+                  )}
                 </div>
-              ) : (
-                projects.map((p, index) => (
-                  <ProjectListItem
-                    number={index + 1}
-                    key={p.path}
-                    project={p}
-                    onAskRename={handleAskRename}
-                    onAskRemove={setRemoving}
-                  />
-                ))
-              )}
-            </div>
-          </SortableContext>
-        </DndContext>
-      </ScrollArea>
+              </SortableContext>
+            </DndContext>
+          </ScrollArea>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onSelect={() => void refreshStatuses()}>
+            <RefreshCw /> 刷新所有项目状态
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
 
       <div className="flex h-11 shrink-0 items-center gap-0.5 border-t border-sidebar-border px-1.5">
         <ModeToggle />

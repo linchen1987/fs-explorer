@@ -9,7 +9,6 @@ import {
   HardDrive,
   Link2,
   LoaderCircle,
-  RefreshCw,
   Trash2,
 } from "lucide-react"
 import type { ContentSearchMatch, FileTreeNode } from "@fs-explorer/core"
@@ -213,7 +212,6 @@ function TreeNode({
 interface DirectoryNodesProps extends TreeViewProps {
   parentPath: string
   depth: number
-  onLoadingChange?: (loading: boolean) => void
 }
 
 function DirectoryNodes({
@@ -221,7 +219,6 @@ function DirectoryNodes({
   revision,
   parentPath,
   depth,
-  onLoadingChange,
   ...treeProps
 }: DirectoryNodesProps) {
   const [limit, setLimit] = useState(PAGE_SIZE)
@@ -229,10 +226,6 @@ function DirectoryNodes({
     () => ipc.listProjectDirectory(repo, parentPath, limit),
     [repo, parentPath, limit, revision],
   )
-
-  useEffect(() => {
-    onLoadingChange?.(page.loading)
-  }, [page.loading, onLoadingChange])
 
   if (page.error) {
     return (
@@ -293,7 +286,6 @@ interface FileTreeProps {
   conflictedPaths: ReadonlySet<string>
   onSelect: (path: string) => void
   onOpenMatch: (path: string, match: ContentSearchMatch) => void
-  onRefresh: () => void
   onPathDeleted: (path: string, kind: FileTreeNode["kind"]) => void
 }
 
@@ -305,12 +297,9 @@ export function FileTree({
   conflictedPaths,
   onSelect,
   onOpenMatch,
-  onRefresh,
   onPathDeleted,
 }: FileTreeProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const [rootLoading, setRootLoading] = useState(true)
-  const [searchLoading, setSearchLoading] = useState(false)
   const [deletingPath, setDeletingPath] = useState<string | null>(null)
   const deleteGeneration = useRef(0)
   const { sizes, measurePath, isMeasuring } = useFileSizes(repo, revision)
@@ -409,27 +398,17 @@ export function FileTree({
             </span>
           )}
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            title="查看项目及一级子项大小"
-            aria-label="查看项目及一级子项大小"
-            disabled={projectMeasuring}
-            onClick={() => treeProps.onMeasure("")}
-          >
-            {projectMeasuring ? <LoaderCircle className="animate-spin" /> : <HardDrive />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            title="刷新文件列表"
-            onClick={onRefresh}
-          >
-            <RefreshCw className={cn((rootLoading || searchLoading) && "animate-spin")} />
-            <span className="sr-only">刷新文件列表</span>
-          </Button>
-        </div>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="ml-auto"
+          title="查看项目及一级子项大小"
+          aria-label="查看项目及一级子项大小"
+          disabled={projectMeasuring}
+          onClick={() => treeProps.onMeasure("")}
+        >
+          {projectMeasuring ? <LoaderCircle className="animate-spin" /> : <HardDrive />}
+        </Button>
       </div>
       <FileSearchPanel
         repo={repo}
@@ -440,15 +419,7 @@ export function FileTree({
         onTreeKeyDown={handleTreeKeyDown}
         onSelect={onSelect}
         onOpenMatch={onOpenMatch}
-        onLoadingChange={setSearchLoading}
-        tree={(
-          <DirectoryNodes
-            parentPath=""
-            depth={0}
-            onLoadingChange={setRootLoading}
-            {...treeProps}
-          />
-        )}
+        tree={<DirectoryNodes parentPath="" depth={0} {...treeProps} />}
       />
     </div>
   )
