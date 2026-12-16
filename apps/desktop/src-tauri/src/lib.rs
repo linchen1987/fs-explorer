@@ -6,16 +6,20 @@ mod preview;
 mod search;
 mod state;
 mod terminal;
+mod windows;
 
-use search::SearchState;
 use state::AppState;
 use tauri::Manager;
-use terminal::TerminalState;
+use windows::WindowSessions;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_filter(|label| label == "main")
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // 支持通过 FS_EXPLORER_CONFIG_DIR 覆盖配置目录（保留旧变量兼容便携化配置）。
@@ -36,12 +40,18 @@ pub fn run() {
                 }
             };
             app.manage(AppState::init_with_legacy(config_dir, legacy_config_dir));
-            app.manage(preview::PreviewState::default());
-            app.manage(SearchState::default());
-            app.manage(TerminalState::new());
+            let sessions = WindowSessions::default();
+            sessions.register("main", None);
+            app.manage(sessions);
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                window.state::<WindowSessions>().remove(window.label());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            windows::open_project_window,
             commands::git_version,
             commands::restart_app,
             commands::list_projects,

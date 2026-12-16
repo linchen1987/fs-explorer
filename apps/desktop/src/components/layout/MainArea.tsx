@@ -193,7 +193,7 @@ export function MainArea() {
         })
       } else if (!event.shiftKey) {
         if (key === ",") run(toggleSettings)
-        else if (event.code === "Backquote" || key === "j") run(handleToggleTerminal)
+        else if (key === "j") run(handleToggleTerminal)
         // 阻止 WebView 整页重载，只刷新当前项目的数据。
         else if (key === "r") run(() => { if (!settingsOpen) refresh() })
       }
@@ -273,7 +273,7 @@ export function MainArea() {
                 variant={terminalOpen ? "secondary" : "ghost"}
                 size="icon-sm"
                 onClick={handleToggleTerminal}
-                aria-keyshortcuts="Meta+J Control+J Meta+` Control+`"
+                aria-keyshortcuts="Meta+J Control+J"
                 aria-pressed={terminalOpen}
               >
                 <SquareTerminal />

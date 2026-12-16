@@ -47,16 +47,13 @@ pub struct PreviewState {
 #[tauri::command]
 pub async fn html_preview(
     webview: tauri::Webview,
-    state: tauri::State<'_, PreviewState>,
+    window: crate::windows::WindowSession,
     app: tauri::State<'_, crate::state::AppState>,
     id: String,
     request: Action,
 ) -> Result<(), String> {
     use serde_json::json;
-    if webview.label() != "main" {
-        return Err("预览仅供主窗口使用".into());
-    }
-    let mut session = state.session.lock().await;
+    let mut session = window.preview.session.lock().await;
     let current = session.as_ref().filter(|s| s.id == id);
     let args = match request {
         Action::Open { repo, path, text } => {

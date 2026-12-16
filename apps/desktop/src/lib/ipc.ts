@@ -59,7 +59,8 @@ export const ipc = {
     invoke<void>("resize_terminal", { id, cols, rows }),
   closeTerminal: (id: string) => invoke<void>("close_terminal", { id }),
 
-  listProjects: () => invoke<Project[]>("list_projects"),
+  openProjectWindow: (path: string) => invoke<void>("open_project_window", { path }),
+  listProjects: () => invoke<{ projects: Project[]; initialPath: string | null }>("list_projects"),
   addProject: (path: string) => invoke<Project>("add_project", { path }),
   removeProject: (path: string) => invoke<void>("remove_project", { path }),
   renameProject: (path: string, name: string) =>

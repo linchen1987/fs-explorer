@@ -7,7 +7,7 @@ interface TerminalSession {
 }
 
 interface TerminalState {
-  /** 全局唯一的 shell；普通项目切换不改变其工作目录。 */
+  /** 本窗口的 shell；普通项目切换不改变其工作目录。 */
   session: TerminalSession | null
   visible: boolean
   toggle: (project: Project | null) => void

@@ -20,6 +20,7 @@ import { open } from "@tauri-apps/plugin-dialog"
 import { toast } from "sonner"
 import {
   CircleAlert,
+  ExternalLink,
   Folder,
   FolderGit2,
   MoreHorizontal,
@@ -74,6 +75,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { openProjectWindow } from "./open-project-window"
 import { ShortcutIcon } from "./ShortcutHints"
 import { ModeToggle } from "@/components/mode-toggle"
 import { useProjectsStore, type StatusResult } from "@/stores/projects"
@@ -136,7 +138,11 @@ function ProjectListItem({
       aria-keyshortcuts={number <= 9 ? `Meta+Alt+${number} Control+Alt+${number}` : undefined}
       {...attributes}
       {...listeners}
-      onClick={() => {
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey) {
+          void openProjectWindow(project.path)
+          return
+        }
         closeSettings()
         select(project.path)
       }}
@@ -185,6 +191,9 @@ function ProjectListItem({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+              <DropdownMenuItem onSelect={() => void openProjectWindow(project.path)}>
+                <ExternalLink /> 在新窗口打开
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onAskRename(project)}>
                 <Pencil /> 重命名
               </DropdownMenuItem>
@@ -212,6 +221,7 @@ export function Sidebar() {
   const refreshStatuses = useProjectsStore((s) => s.refreshStatuses)
   const settingsOpen = useSettingsStore((s) => s.isOpen)
   const toggleSettings = useSettingsStore((s) => s.toggleSettings)
+  const [contextPath, setContextPath] = useState<string | null>(null)
   const [removing, setRemoving] = useState<Project | null>(null)
   const [renaming, setRenaming] = useState<Project | null>(null)
   const [renameInput, setRenameInput] = useState("")
@@ -318,7 +328,13 @@ export function Sidebar() {
       </div>
 
       <ContextMenu>
-        <ContextMenuTrigger asChild>
+        <ContextMenuTrigger
+          asChild
+          onContextMenu={(event) => {
+            const row = (event.target as HTMLElement).closest<HTMLElement>("[data-project-path]")
+            setContextPath(row?.dataset.projectPath ?? null)
+          }}
+        >
           <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
             <DndContext
               sensors={sensors}
@@ -360,6 +376,11 @@ export function Sidebar() {
           </ScrollArea>
         </ContextMenuTrigger>
         <ContextMenuContent>
+          {contextPath && (
+            <ContextMenuItem onSelect={() => void openProjectWindow(contextPath)}>
+              <ExternalLink /> 在新窗口打开
+            </ContextMenuItem>
+          )}
           <ContextMenuItem onSelect={() => void refreshStatuses()}>
             <RefreshCw /> 刷新所有项目状态
           </ContextMenuItem>
@@ -472,7 +493,7 @@ export function Sidebar() {
           <AlertDialogHeader>
             <AlertDialogTitle>移除项目「{removing?.name}」？</AlertDialogTitle>
             <AlertDialogDescription>
-              只会从 FS Explorer 的项目列表中移除，不会删除磁盘上的任何文件或仓库。
+              只会从所有窗口的项目列表中移除，不会删除磁盘上的任何文件或仓库。
               {dirtyFile && selectedPath === removing?.path && `「${dirtyFile}」尚未保存，移除后修改将丢失。`}
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -11,7 +11,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
-use tauri::{AppHandle, Emitter};
+use tauri::{Emitter, Webview};
 
 type Sessions = Arc<Mutex<HashMap<String, TerminalSession>>>;
 
@@ -38,14 +38,16 @@ struct TerminalExit {
     code: Option<u32>,
 }
 
-impl TerminalState {
-    pub(crate) fn new() -> Self {
+impl Default for TerminalState {
+    fn default() -> Self {
         Self {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             next_id: AtomicU64::new(1),
         }
     }
+}
 
+impl TerminalState {
     fn sessions(&self) -> MutexGuard<'_, HashMap<String, TerminalSession>> {
         lock_sessions(&self.sessions)
     }
@@ -61,7 +63,7 @@ impl Drop for TerminalState {
 }
 
 pub(crate) fn open(
-    app: AppHandle,
+    view: Webview,
     state: &TerminalState,
     repo: String,
     cols: u16,
@@ -110,7 +112,7 @@ pub(crate) fn open(
     let reader_id = id.clone();
     let spawn_result = std::thread::Builder::new()
         .name(format!("terminal-reader-{id}"))
-        .spawn(move || read_output(app, sessions, reader_id, &mut reader));
+        .spawn(move || read_output(view, sessions, reader_id, &mut reader));
     if let Err(e) = spawn_result {
         let session = state.sessions().remove(&id);
         if let Some(mut session) = session {
@@ -165,16 +167,16 @@ pub(crate) fn resize(state: &TerminalState, id: &str, cols: u16, rows: u16) -> R
         .map_err(|e| format!("调整终端大小失败: {e}"))
 }
 
-pub(crate) fn close(app: &AppHandle, state: &TerminalState, id: &str) {
+pub(crate) fn close(view: &Webview, state: &TerminalState, id: &str) {
     // 只有成功移除会话的一方发送 exit，从而与 reader 的退出路径互斥。
     let session = state.sessions().remove(id);
     if let Some(mut session) = session {
         let code = terminate(&mut session);
-        emit_exit(app, id.to_string(), code);
+        emit_exit(view, id.to_string(), code);
     }
 }
 
-fn read_output(app: AppHandle, sessions: Sessions, id: String, reader: &mut dyn Read) {
+fn read_output(view: Webview, sessions: Sessions, id: String, reader: &mut dyn Read) {
     let mut buffer = [0u8; 8192];
     loop {
         match reader.read(&mut buffer) {
@@ -184,7 +186,7 @@ fn read_output(app: AppHandle, sessions: Sessions, id: String, reader: &mut dyn 
                     id: id.clone(),
                     data: BASE64.encode(&buffer[..n]),
                 };
-                let _ = app.emit("terminal-output", payload);
+                let _ = view.emit_to(view.label(), "terminal-output", payload);
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => break,
@@ -195,7 +197,7 @@ fn read_output(app: AppHandle, sessions: Sessions, id: String, reader: &mut dyn 
     if let Some(mut session) = session {
         // 异常 read 错误也可能发生在 shell 仍存活时，确保等待前将其终止。
         let code = terminate(&mut session);
-        emit_exit(&app, id, code);
+        emit_exit(&view, id, code);
     }
 }
 
@@ -216,8 +218,8 @@ fn terminate(session: &mut TerminalSession) -> Option<u32> {
     })
 }
 
-fn emit_exit(app: &AppHandle, id: String, code: Option<u32>) {
-    let _ = app.emit("terminal-exit", TerminalExit { id, code });
+fn emit_exit(view: &Webview, id: String, code: Option<u32>) {
+    let _ = view.emit_to(view.label(), "terminal-exit", TerminalExit { id, code });
 }
 
 fn pty_size(cols: u16, rows: u16) -> Result<PtySize, String> {

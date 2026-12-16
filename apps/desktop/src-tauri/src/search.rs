@@ -164,6 +164,19 @@ pub struct SearchState {
     active: Mutex<HashMap<SearchKey, ActiveSearch>>,
 }
 
+impl Drop for SearchState {
+    fn drop(&mut self) {
+        for search in self
+            .active
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+        {
+            search.token.cancel();
+        }
+    }
+}
+
 impl SearchState {
     pub fn begin(&self, repo: &str, kind: SearchKind, request_id: u64) -> SearchToken {
         let key = SearchKey {

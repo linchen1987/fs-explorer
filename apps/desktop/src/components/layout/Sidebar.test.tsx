@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   renameProject: vi.fn(),
   reorderProjects: vi.fn(),
   restartApp: vi.fn(),
+  openProjectWindow: vi.fn(),
 }))
 
 vi.mock("@/lib/ipc", () => ({
@@ -23,6 +24,7 @@ vi.mock("@/lib/ipc", () => ({
     renameProject: mocks.renameProject,
     reorderProjects: mocks.reorderProjects,
     restartApp: mocks.restartApp,
+    openProjectWindow: mocks.openProjectWindow,
   },
 }))
 
@@ -145,7 +147,8 @@ it("仅从项目列表右键菜单刷新所有项目状态，保留当前选择"
       bubbles: true, cancelable: true, button: 2,
     }))
   })
-  const refresh = document.querySelector<HTMLElement>('[role="menuitem"]')
+  const refresh = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    .find((item) => item.textContent?.includes("刷新所有项目状态"))
   expect(refresh?.textContent?.trim()).toBe("刷新所有项目状态")
   await click(refresh!)
   expect(mocks.getWorktreeStatus.mock.calls).toEqual(projects.map(({ path }) => [path]))
@@ -184,6 +187,8 @@ describe("Sidebar 项目排序", () => {
     await pointer(first, "pointermove", 30)
     await pointer(first, "pointermove", 85)
     await pointer(first, "pointerup", 85)
+    // dnd-kit 在拖动结束后继续拦截 document 的 click 50ms，避免影响后续项目菜单测试。
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 55)) })
 
     expect(mocks.reorderProjects).toHaveBeenCalledWith([
       projects[1].path,
@@ -251,6 +256,34 @@ describe("Sidebar 项目重命名", () => {
 })
 
 describe("Sidebar 项目切换", () => {
+  it.each(["右键菜单", "项目菜单", "metaKey", "ctrlKey"])("%s 在新窗口打开指定项目并保留草稿", async (action) => {
+    act(() => useProjectsStore.setState({ dirtyFile: "draft.ts" }))
+    const target = item(projects[1].path)
+    if (action === "metaKey" || action === "ctrlKey") {
+      await act(async () => {
+        target.dispatchEvent(new MouseEvent("click", { bubbles: true, [action]: true }))
+      })
+    } else {
+      if (action === "项目菜单") {
+        const trigger = target.querySelector("button")!
+        await pointer(trigger, "pointerdown", 85)
+        await pointer(trigger, "pointerup", 85)
+      } else {
+        await act(async () => {
+          target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }))
+        })
+      }
+      const open = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+        .find((item) => item.textContent?.includes("在新窗口打开"))
+      expect(open).toBeDefined()
+      await click(open!)
+    }
+    expect(mocks.openProjectWindow).toHaveBeenCalledExactlyOnceWith(projects[1].path)
+    expect(useProjectsStore.getState()).toMatchObject({
+      selectedPath: projects[0].path, pendingSelection: null, dirtyFile: "draft.ts",
+    })
+  })
+
   it("单行显示项目名，保留改动标识且不展示分支", () => {
     const path = projects[0].path
     act(() => useProjectsStore.setState({

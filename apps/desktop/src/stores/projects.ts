@@ -10,8 +10,10 @@ export type StatusResult =
 
 interface ProjectsState {
   projects: Project[]
-  /** 同时只选中一个项目 */
+  /** 当前窗口选中的项目 */
   selectedPath: string | null
+  /** 其他窗口移除正在编辑的项目时，保留本窗口的编辑器直到主动切换。 */
+  detachedProject: Project | null
   dirtyFile: string | null
   pendingSelection: string | null
   /** 各项目的状态（侧栏角标用），path -> 结果 */
@@ -23,6 +25,7 @@ interface ProjectsState {
   initialized: boolean
 
   init: () => Promise<void>
+  syncProjects: (removedHere?: string) => Promise<void>
   refreshGitVersion: () => Promise<void>
   add: (path: string) => Promise<Project>
   remove: (path: string) => Promise<void>
@@ -37,10 +40,12 @@ interface ProjectsState {
 const statusRequests = new Map<string, Promise<void>>()
 /** 较旧的保存失败时，不覆盖用户随后完成的新排序。 */
 let reorderRevision = 0
+let listRevision = 0
 
 export const useProjectsStore = create<ProjectsState>((set, get) => ({
   projects: [],
   selectedPath: null,
+  detachedProject: null,
   dirtyFile: null,
   pendingSelection: null,
   statuses: {},
@@ -52,21 +57,41 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
 
   init: async () => {
     try {
-      const projects = await ipc.listProjects()
-      set({ projects, initialized: true })
-      // 恢复上次选择（若仍存在）
-      const prev = get().selectedPath
-      if (prev && projects.some((p) => p.path === prev)) {
-        // keep
-      } else {
-        set({ selectedPath: projects[0]?.path ?? null })
-      }
-      get().refreshStatuses()
+      await get().syncProjects()
     } catch (e) {
       set({ initialized: true })
       throw e
     }
     await get().refreshGitVersion()
+  },
+
+  syncProjects: async (removedHere) => {
+    const revision = ++listRevision
+    const { projects, initialPath } = await ipc.listProjects()
+    if (revision !== listRevision) return
+
+    const state = get()
+    const paths = new Set(projects.map((p) => p.path))
+    const selected = state.initialized ? state.selectedPath : initialPath
+    const detachedProject = selected && !paths.has(selected) && state.dirtyFile && removedHere !== selected
+      ? state.projects.find((p) => p.path === selected) ?? state.detachedProject
+      : null
+    const selectedPath = selected && (paths.has(selected) || detachedProject)
+      ? selected
+      : projects[0]?.path ?? null
+    const pendingSelection = state.pendingSelection && paths.has(state.pendingSelection)
+      ? state.pendingSelection : null
+    const keep = ([path]: [string, unknown]) => paths.has(path) || path === selectedPath
+    ++reorderRevision
+    set({
+      initialized: true, projects, selectedPath, pendingSelection, detachedProject,
+      statuses: Object.fromEntries(Object.entries(state.statuses).filter(keep)),
+      statusLoading: Object.fromEntries(Object.entries(state.statusLoading).filter(keep)),
+    })
+    const previous = new Set(state.projects.map((p) => p.path))
+    for (const project of projects) {
+      if (!previous.has(project.path)) void get().refreshStatus(project.path)
+    }
   },
 
   refreshGitVersion: async () => {
@@ -83,26 +108,14 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
 
   add: async (path) => {
     const project = await ipc.addProject(path)
-    const projects = await ipc.listProjects()
-    set({ projects })
+    await get().syncProjects()
     get().select(project.path)
     return project
   },
 
   remove: async (path) => {
     await ipc.removeProject(path)
-    const projects = await ipc.listProjects()
-    const { selectedPath, statuses, statusLoading } = get()
-    const nextStatuses = { ...statuses }
-    const nextLoading = { ...statusLoading }
-    delete nextStatuses[path]
-    delete nextLoading[path]
-    set({
-      projects,
-      statuses: nextStatuses,
-      statusLoading: nextLoading,
-      selectedPath: selectedPath === path ? projects[0]?.path ?? null : selectedPath,
-    })
+    await get().syncProjects(path)
   },
 
   rename: async (path, name) => {
@@ -133,7 +146,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       set({ pendingSelection: path })
       return
     }
-    set({ selectedPath: path, pendingSelection: null })
+    set({ selectedPath: path, pendingSelection: null, detachedProject: null })
     get().refreshStatus(path)
   },
 
@@ -169,7 +182,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
 /** 当前选中的项目 */
 export function useSelectedProject(): Project | null {
   return useProjectsStore((s) =>
-    s.projects.find((p) => p.path === s.selectedPath) ?? null,
+    s.projects.find((p) => p.path === s.selectedPath) ?? s.detachedProject,
   )
 }
 

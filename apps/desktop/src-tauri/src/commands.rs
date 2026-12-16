@@ -1,10 +1,10 @@
 //! 暴露给前端的 Tauri commands（薄封装，逻辑都在 files/git/state/terminal 模块中）。
 
-use crate::search::{SearchKind, SearchOptions, SearchState};
+use crate::search::{SearchKind, SearchOptions};
 use crate::state::{AppState, Project, now_rfc3339};
-use crate::terminal::TerminalState;
+use crate::windows::WindowSession;
 use std::collections::HashSet;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, Manager, State, Webview};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 #[tauri::command]
@@ -14,16 +14,51 @@ pub async fn git_version() -> Result<String, String> {
 
 /// 保存窗口状态后重启当前应用；调用成功后当前进程会退出，不会返回前端。
 #[tauri::command]
-pub fn restart_app(app: AppHandle) {
+pub async fn restart_app(app: AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    if app.webview_windows().len() > 1
+        && !app
+            .dialog()
+            .message("重启将关闭所有窗口和终端，所有未保存的修改都会丢失。")
+            .title("重启 FS Explorer？")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "重启".into(),
+                "取消".into(),
+            ))
+            .blocking_show()
+    {
+        return;
+    }
     if let Err(error) = app.save_window_state(StateFlags::all()) {
         eprintln!("[fs-explorer] 重启前保存窗口状态失败: {error}");
     }
     app.restart()
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectList {
+    projects: Vec<Project>,
+    initial_path: Option<String>,
+}
+
 #[tauri::command]
-pub async fn list_projects(state: State<'_, AppState>) -> Result<Vec<Project>, String> {
-    Ok(state.projects.lock().unwrap().clone())
+pub async fn list_projects(
+    state: State<'_, AppState>,
+    window: WindowSession,
+) -> Result<ProjectList, String> {
+    Ok(ProjectList {
+        projects: state.projects.lock().unwrap().clone(),
+        initial_path: window.initial_path,
+    })
+}
+
+// 通知其他窗口重新读取，避免并发写入时较早发出的快照覆盖新列表。
+fn projects_changed(view: &Webview) {
+    if let Err(error) = view.emit("projects-changed", view.label()) {
+        eprintln!("[fs-explorer] 通知项目列表变更失败: {error}");
+    }
 }
 
 /// 保留用户选择的目录。只有工作树根目录才启用仓库级操作。
@@ -41,8 +76,14 @@ fn resolve_project_location(path: &str) -> Result<(String, bool), String> {
 
 /// 添加本地目录；Git 相关功能是否可用由项目的 `isGitRepo` 属性决定。
 #[tauri::command]
-pub async fn add_project(state: State<'_, AppState>, path: String) -> Result<Project, String> {
-    add_project_to_state(state.inner(), &path)
+pub async fn add_project(
+    view: Webview,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Project, String> {
+    let project = add_project_to_state(state.inner(), &path)?;
+    projects_changed(&view);
+    Ok(project)
 }
 
 fn add_project_to_state(state: &AppState, path: &str) -> Result<Project, String> {
@@ -63,8 +104,10 @@ fn add_project_to_state(state: &AppState, path: &str) -> Result<Project, String>
         is_git_repo,
     };
     // 新项置于最前，其余项目保留用户拖拽后的顺序。
-    projects.insert(0, project.clone());
-    state.save(&projects)?;
+    let mut next = projects.clone();
+    next.insert(0, project.clone());
+    state.save(&next)?;
+    *projects = next;
     Ok(project)
 }
 
@@ -94,6 +137,7 @@ fn rename_project_list(
 
 #[tauri::command]
 pub async fn rename_project(
+    view: Webview,
     state: State<'_, AppState>,
     path: String,
     name: String,
@@ -102,6 +146,8 @@ pub async fn rename_project(
     let (next, renamed) = rename_project_list(&projects, &path, &name)?;
     state.save(&next)?;
     *projects = next;
+    drop(projects);
+    projects_changed(&view);
     Ok(renamed)
 }
 
@@ -129,6 +175,7 @@ fn reorder_project_list(projects: &[Project], paths: &[String]) -> Result<Vec<Pr
 
 #[tauri::command]
 pub async fn reorder_projects(
+    view: Webview,
     state: State<'_, AppState>,
     paths: Vec<String>,
 ) -> Result<(), String> {
@@ -136,18 +183,28 @@ pub async fn reorder_projects(
     let ordered = reorder_project_list(&projects, &paths)?;
     state.save(&ordered)?;
     *projects = ordered;
+    drop(projects);
+    projects_changed(&view);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn remove_project(state: State<'_, AppState>, path: String) -> Result<(), String> {
+pub async fn remove_project(
+    view: Webview,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
     let mut projects = state.projects.lock().unwrap();
-    let before = projects.len();
-    projects.retain(|p| p.path != path);
-    if projects.len() == before {
+    let mut next = projects.clone();
+    next.retain(|p| p.path != path);
+    if next.len() == projects.len() {
         return Err("项目不存在".to_string());
     }
-    state.save(&projects)
+    state.save(&next)?;
+    *projects = next;
+    drop(projects);
+    projects_changed(&view);
+    Ok(())
 }
 
 #[tauri::command]
@@ -166,13 +223,14 @@ pub async fn list_project_directory(
 
 #[tauri::command]
 pub async fn search_project_files(
-    state: State<'_, SearchState>,
+    window: WindowSession,
     repo: String,
     query: String,
     request_id: u64,
     options: Option<SearchOptions>,
 ) -> Result<crate::files::FileSearchResult, String> {
-    let token = state.begin(&repo, SearchKind::Files, request_id);
+    let token = window.search.begin(&repo, SearchKind::Files, request_id);
+    drop(window);
     tauri::async_runtime::spawn_blocking(move || {
         crate::search::search_files(&repo, &query, &options.unwrap_or_default(), &token)
     })
@@ -182,13 +240,14 @@ pub async fn search_project_files(
 
 #[tauri::command]
 pub async fn search_project_content(
-    state: State<'_, SearchState>,
+    window: WindowSession,
     repo: String,
     query: String,
     request_id: u64,
     options: Option<SearchOptions>,
 ) -> Result<crate::search::ContentSearchResult, String> {
-    let token = state.begin(&repo, SearchKind::Content, request_id);
+    let token = window.search.begin(&repo, SearchKind::Content, request_id);
+    drop(window);
     tauri::async_runtime::spawn_blocking(move || {
         crate::search::search_content(&repo, &query, &options.unwrap_or_default(), &token)
     })
@@ -392,46 +451,42 @@ pub async fn unstage_paths(repo: String, paths: Vec<String>) -> Result<(), Strin
 
 #[tauri::command]
 pub fn open_terminal(
-    app: AppHandle,
-    state: State<'_, TerminalState>,
+    view: Webview,
+    window: WindowSession,
     repo: String,
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
-    crate::terminal::open(app, state.inner(), repo, cols, rows)
+    crate::terminal::open(view, &window.terminal, repo, cols, rows)
 }
 
 #[tauri::command]
-pub fn write_terminal(
-    state: State<'_, TerminalState>,
-    id: String,
-    data: String,
-) -> Result<(), String> {
-    crate::terminal::write(state.inner(), &id, &data)
+pub fn write_terminal(window: WindowSession, id: String, data: String) -> Result<(), String> {
+    crate::terminal::write(&window.terminal, &id, &data)
 }
 
 #[tauri::command]
 pub fn change_terminal_directory(
-    state: State<'_, TerminalState>,
+    window: WindowSession,
     id: String,
     path: String,
 ) -> Result<(), String> {
-    crate::terminal::change_directory(state.inner(), &id, &path)
+    crate::terminal::change_directory(&window.terminal, &id, &path)
 }
 
 #[tauri::command]
 pub fn resize_terminal(
-    state: State<'_, TerminalState>,
+    window: WindowSession,
     id: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    crate::terminal::resize(state.inner(), &id, cols, rows)
+    crate::terminal::resize(&window.terminal, &id, cols, rows)
 }
 
 #[tauri::command]
-pub fn close_terminal(app: AppHandle, state: State<'_, TerminalState>, id: String) {
-    crate::terminal::close(&app, state.inner(), &id);
+pub fn close_terminal(view: Webview, window: WindowSession, id: String) {
+    crate::terminal::close(&view, &window.terminal, &id);
 }
 
 #[cfg(test)]

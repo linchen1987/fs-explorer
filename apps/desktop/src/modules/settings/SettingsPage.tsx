@@ -194,6 +194,11 @@ const SHORTCUT_GROUPS: Array<{ title: string; entries: ShortcutEntry[] }> = [
         other: [["Ctrl", "Shift", "P"]],
       },
       {
+        action: "在新窗口打开项目",
+        description: "在项目搜索中选择后按 Shift + Enter，或按住 ⌘ / Ctrl 单击侧栏项目。",
+        mac: [["Shift", "Enter"]],
+      },
+      {
         action: "按列表顺序切换项目",
         description: "按住 ⌘ + ⌥ 或 Ctrl + Alt 可查看前九个项目的编号。拖动项目即可调整顺序。",
         mac: [["⌥", "⌘", "1–9"]],
@@ -234,8 +239,8 @@ const SHORTCUT_GROUPS: Array<{ title: string; entries: ShortcutEntry[] }> = [
       {
         action: "显示或隐藏终端",
         description: "隐藏面板不会终止正在运行的 Shell。",
-        mac: [["⌘", "J"], ["⌘", "`"]],
-        other: [["Ctrl", "J"], ["Ctrl", "`"]],
+        mac: [["⌘", "J"]],
+        other: [["Ctrl", "J"]],
       },
     ],
   },

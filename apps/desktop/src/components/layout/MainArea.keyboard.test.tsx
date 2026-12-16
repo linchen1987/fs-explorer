@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { useFileNavigationStore } from "@/stores/file-navigation"
 import { useLayoutStore } from "@/stores/layout"
 import { useSettingsStore } from "@/stores/settings"
+import { useTerminalStore } from "@/stores/terminal"
 import { MainArea } from "./MainArea"
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -19,6 +20,8 @@ const project: Project = {
 }
 
 const select = vi.fn()
+const openProjectWindow = vi.fn()
+vi.mock("./open-project-window", () => ({ openProjectWindow: (path: string) => openProjectWindow(path) }))
 const second = { ...project, name: "another", path: "/another" }
 
 vi.mock("@/stores/projects", () => ({
@@ -46,6 +49,7 @@ let root: Root
 
 beforeEach(async () => {
   select.mockReset()
+  useTerminalStore.getState().reset()
   useLayoutStore.setState({
     mounted: { projects: true, files: true, worktree: true },
     preferences: useLayoutStore.getInitialState().preferences,
@@ -64,17 +68,33 @@ afterEach(async () => {
 })
 
 async function shortcut(key: string, shiftKey = false, options: KeyboardEventInit = {}) {
-  await act(async () => {
-    window.dispatchEvent(new KeyboardEvent("keydown", {
-      key,
-      metaKey: true,
-      shiftKey,
-      ...options,
-      bubbles: true,
-      cancelable: true,
-    }))
+  const event = new KeyboardEvent("keydown", {
+    key,
+    metaKey: true,
+    shiftKey,
+    ...options,
+    bubbles: true,
+    cancelable: true,
   })
+  await act(async () => { window.dispatchEvent(event) })
+  return event
 }
+
+describe("MainArea 终端快捷键", () => {
+  it.each([
+    { metaKey: true, ctrlKey: false },
+    { metaKey: false, ctrlKey: true },
+  ])("放行反引号组合键，保留 J 切换终端（%o）", async (modifiers) => {
+    const event = await shortcut("`", false, { ...modifiers, code: "Backquote" })
+    expect(event.defaultPrevented).toBe(false)
+    expect(useTerminalStore.getState().session).toBeNull()
+
+    await shortcut("j", false, modifiers)
+    expect(useTerminalStore.getState().visible).toBe(true)
+    await shortcut("j", false, modifiers)
+    expect(useTerminalStore.getState().visible).toBe(false)
+  })
+})
 
 describe("MainArea 文件搜索快捷键", () => {
   it.each([
@@ -152,6 +172,21 @@ describe("MainArea 布局与导航快捷键", () => {
     expect(select).not.toHaveBeenCalled()
     await shortcut("™", false, { altKey: true, code: "Digit2" })
     expect(select).toHaveBeenCalledExactlyOnceWith(second.path)
+  })
+
+  it("项目搜索中按 Shift + Enter 在新窗口打开高亮项目", async () => {
+    await shortcut("P", true)
+    const input = document.querySelector('[role="dialog"] input')!
+    for (const key of ["ArrowDown", "Enter"]) {
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent("keydown", {
+          key, shiftKey: key === "Enter", bubbles: true, cancelable: true,
+        }))
+      })
+    }
+    expect(openProjectWindow).toHaveBeenCalledExactlyOnceWith(second.path)
+    expect(select).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it("快速切换器打开时不触发背景项目快捷键，可用方向键和回车选择", async () => {

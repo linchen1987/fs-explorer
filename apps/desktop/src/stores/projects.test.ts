@@ -3,15 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useProjectsStore } from "./projects"
 
 const mocks = vi.hoisted(() => ({
+  listProjects: vi.fn(),
+  getWorktreeStatus: vi.fn(),
+  gitVersion: vi.fn(),
   renameProject: vi.fn(),
   reorderProjects: vi.fn(),
 }))
 
 vi.mock("@/lib/ipc", () => ({
-  ipc: {
-    renameProject: mocks.renameProject,
-    reorderProjects: mocks.reorderProjects,
-  },
+  ipc: mocks,
 }))
 
 function project(name: string): Project {
@@ -123,5 +123,65 @@ describe("项目重命名", () => {
       .rejects.toThrow("磁盘不可写")
 
     expect(projectNames()).toEqual(["first", "second", "third"])
+  })
+})
+
+describe("多窗口项目列表", () => {
+  const state = useProjectsStore.getState
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useProjectsStore.setState(useProjectsStore.getInitialState())
+    mocks.listProjects.mockResolvedValue({ projects: originalProjects, initialPath: second.path })
+  })
+
+  it("按窗口指定路径初始化，后续同步保留当前选择", async () => {
+    await state().init()
+    expect(state().selectedPath).toBe(second.path)
+    state().select(third.path)
+    const renamed = { ...third, name: "更新后的项目" }
+    mocks.listProjects.mockResolvedValue({ projects: [renamed, second], initialPath: second.path })
+    await state().syncProjects()
+    expect(state().projects).toEqual([renamed, second])
+    expect(state().selectedPath).toBe(third.path)
+    expect(state().statuses[first.path]).toBeUndefined()
+  })
+
+  it("主窗口和已失效的初始路径均回退到首个项目", async () => {
+    for (const initialPath of [null, "/repos/missing"]) {
+      useProjectsStore.setState(useProjectsStore.getInitialState())
+      mocks.listProjects.mockResolvedValue({ projects: originalProjects, initialPath })
+      await state().init()
+      expect(state().selectedPath).toBe(first.path)
+    }
+  })
+
+  it("其他窗口移除当前项目时保留草稿，确认切换后清理", async () => {
+    await state().init()
+    useProjectsStore.setState({ dirtyFile: "note.txt", pendingSelection: third.path })
+    mocks.listProjects.mockResolvedValue({ projects: [first], initialPath: second.path })
+    await state().syncProjects()
+    expect(state()).toMatchObject({
+      projects: [first], selectedPath: second.path, detachedProject: second,
+      dirtyFile: "note.txt", pendingSelection: null,
+    })
+    state().select(first.path)
+    expect(state().pendingSelection).toBe(first.path)
+    state().select(first.path, true)
+    expect(state().detachedProject).toBeNull()
+    expect(state().selectedPath).toBe(first.path)
+  })
+
+  it("并发同步时不会用旧列表覆盖新列表", async () => {
+    await state().init()
+    let finish!: (value: unknown) => void
+    mocks.listProjects.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const pending = state().syncProjects()
+    mocks.listProjects.mockResolvedValue({ projects: [third], initialPath: second.path })
+    await state().syncProjects()
+    finish({ projects: originalProjects, initialPath: second.path })
+    await pending
+    expect(state().projects).toEqual([third])
+    expect(state().selectedPath).toBe(third.path)
   })
 })

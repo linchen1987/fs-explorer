@@ -117,17 +117,17 @@ export function FilesModule({ project, active }: ModuleProps) {
       closePromptOpenRef.current = true
       try {
         const confirmed = await confirm(
-          "当前文件有尚未保存的修改，关闭应用后这些修改将无法恢复。",
+          "当前文件有尚未保存的修改，关闭窗口后这些修改将无法恢复。",
           {
-            title: "关闭应用？",
+            title: "关闭窗口？",
             kind: "warning",
-            okLabel: "关闭应用",
+            okLabel: "关闭窗口",
             cancelLabel: "取消",
           },
         )
         if (confirmed) await appWindow.destroy()
       } catch (error) {
-        toast.error("关闭应用失败", { description: errText(error) })
+        toast.error("关闭窗口失败", { description: errText(error) })
       } finally {
         closePromptOpenRef.current = false
       }

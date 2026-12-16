@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent } from "react"
-import { listen } from "@tauri-apps/api/event"
+import { getCurrentWindow } from "@tauri-apps/api/window"
 import { FitAddon } from "@xterm/addon-fit"
 import { Terminal } from "@xterm/xterm"
 import type { ITheme } from "@xterm/xterm"
@@ -175,7 +175,7 @@ const TerminalSession = forwardRef<TerminalSessionHandle, TerminalSessionProps>(
     async function connect() {
       try {
         // 先注册事件并暂存早期输出，避免 shell 启动提示在 invoke 返回前丢失。
-        const stopOutput = await listen<TerminalOutput>("terminal-output", ({ payload }) => {
+        const stopOutput = await getCurrentWindow().listen<TerminalOutput>("terminal-output", ({ payload }) => {
           if (disposed) return
           if (sessionId) writeOutput(payload)
           else pendingOutput.push(payload)
@@ -186,7 +186,7 @@ const TerminalSession = forwardRef<TerminalSessionHandle, TerminalSessionProps>(
         }
         unlistenOutput = stopOutput
 
-        const stopExit = await listen<TerminalExit>("terminal-exit", ({ payload }) => {
+        const stopExit = await getCurrentWindow().listen<TerminalExit>("terminal-exit", ({ payload }) => {
           if (disposed) return
           if (sessionId) writeExit(payload)
           else pendingExit.push(payload)
@@ -292,7 +292,7 @@ export default function TerminalPanel({
   }, [visible])
 
   const handleExit = useCallback(() => {
-    // 自然退出后清空全局会话；下次打开时按当前项目创建新 shell。
+    // 自然退出后清空本窗口会话；下次打开时按当前项目创建新 shell。
     setStarted(false)
     setStatus("connecting")
     resetTerminal()
