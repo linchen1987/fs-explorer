@@ -36,3 +36,8 @@ export function removeDeletedPath(
     index: history.index - removedBefore,
   }
 }
+
+/** 只替换完整路径段，避免 src 改名时误改 src-other。 */
+export function renamedPath(path: string, from: string, to: string) {
+  return path === from || path.startsWith(`${from}/`) ? to + path.slice(from.length) : path
+}

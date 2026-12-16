@@ -155,9 +155,10 @@ pub async fn list_project_directory(
     repo: String,
     parent: String,
     limit: usize,
+    reveal: Option<String>,
 ) -> Result<crate::files::FileTreePage, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::files::list_directory(&repo, &parent, limit)
+        crate::files::list_directory(&repo, &parent, limit, reveal.as_deref())
     })
     .await
     .map_err(|e| format!("读取项目目录任务失败: {e}"))?
@@ -251,6 +252,34 @@ pub async fn save_project_file(repo: String, path: String, content: String) -> R
     })
     .await
     .map_err(|e| format!("保存文件任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn create_project_path(
+    repo: String,
+    parent: String,
+    name: String,
+    kind: crate::files::CreateKind,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::files::create_path(&repo, &parent, &name, kind)
+    })
+    .await
+    .map_err(|e| format!("新建项目路径任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn rename_project_path(repo: String, path: String, name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::files::rename_path(&repo, &path, &name))
+        .await
+        .map_err(|e| format!("重命名任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn open_in_file_manager(repo: String, path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::files::open_in_file_manager(&repo, &path))
+        .await
+        .map_err(|e| format!("打开文件管理器任务失败: {e}"))?
 }
 
 #[tauri::command]

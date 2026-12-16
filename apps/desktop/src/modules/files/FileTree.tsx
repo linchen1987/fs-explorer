@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { confirm } from "@tauri-apps/plugin-dialog"
 import { toast } from "sonner"
 import {
@@ -6,9 +6,13 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  FilePlus2,
+  FolderOpen,
+  FolderPlus,
   HardDrive,
   Link2,
   LoaderCircle,
+  Pencil,
   Trash2,
 } from "lucide-react"
 import type { ContentSearchMatch, FileTreeNode } from "@fs-explorer/core"
@@ -24,7 +28,9 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import { StatusBadge } from "@/components/StatusBadge"
+import { PathNameInput, type NameTarget } from "./PathNameInput"
 import { FileSearchPanel } from "./FileSearchPanel"
+import { renamedPath } from "./file-history"
 import { FileTypeIcon } from "./FileTypeIcon"
 import { exactMtime, formatMtime } from "./file-mtime"
 import { exactFileSize, formatFileSize } from "./file-size"
@@ -34,7 +40,76 @@ import { useFileTreeCopy } from "./useFileTreeCopy"
 
 const PAGE_SIZE = 200
 
+function renameTarget(node: FileTreeNode): NameTarget {
+  const slash = node.path.lastIndexOf("/")
+  return { parent: slash < 0 ? "" : node.path.slice(0, slash), kind: node.kind, original: node }
+}
+
+function fileManagerLabel(directory: boolean) {
+  if (/^Win/.test(navigator.platform)) return directory ? "在文件资源管理器中打开" : "在文件资源管理器中显示"
+  if (/Mac/.test(navigator.platform)) return directory ? "在 Finder 中打开" : "在 Finder 中显示"
+  return null
+}
+
+async function openInFileManager(repo: string, path: string, label: string) {
+  try {
+    await ipc.openInFileManager(repo, path)
+  } catch (error) {
+    toast.error(`${label}失败`, { description: errText(error) })
+  }
+}
+
+function PathMenuContent({ repo, node, onEdit, children }: {
+  repo: string
+  node?: FileTreeNode
+  onEdit: (target: NameTarget) => void
+  children?: ReactNode
+}) {
+  const pending = useRef<NameTarget | null>(null)
+  const directory = node?.kind !== "file"
+  const path = node?.path ?? ""
+  const managerLabel = fileManagerLabel(directory)
+  return (
+    <ContextMenuContent
+      onCloseAutoFocus={(event) => {
+        // 等菜单释放焦点再显示输入框，避免菜单关闭时将焦点抢回目录行。
+        if (!pending.current) return
+        event.preventDefault()
+        onEdit(pending.current)
+        pending.current = null
+      }}
+    >
+      {directory && (
+        <>
+          <ContextMenuItem onSelect={() => { pending.current = { parent: path, kind: "file" } }}>
+            <FilePlus2 /> 新建文件
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => { pending.current = { parent: path, kind: "directory" } }}>
+            <FolderPlus /> 新建目录
+          </ContextMenuItem>
+        </>
+      )}
+      {node && (
+        <ContextMenuItem onSelect={() => { pending.current = renameTarget(node) }}>
+          <Pencil /> 重命名 <ContextMenuShortcut>F2</ContextMenuShortcut>
+        </ContextMenuItem>
+      )}
+      {managerLabel && (
+        <ContextMenuItem onSelect={() => void openInFileManager(repo, path, managerLabel)}>
+          <FolderOpen /> {managerLabel}
+        </ContextMenuItem>
+      )}
+      {children && <div className="my-1 h-px bg-border" role="separator" />}
+      {children}
+    </ContextMenuContent>
+  )
+}
+
 interface TreeViewProps {
+  target: NameTarget | null
+  onEdit: (target: NameTarget) => void
+  onCancelEdit: () => void
+  onSubmitName: (name: string) => Promise<string | null>
   repo: string
   revision: number
   selectedPath: string | null
@@ -56,29 +131,16 @@ interface TreeViewProps {
 
 interface TreeNodeProps extends TreeViewProps {
   node: FileTreeNode
+  reveal: boolean
+  renameInput: ReactNode
   depth: number
 }
 
-function TreeNode({
-  node,
-  depth,
-  selectedPath,
-  conflictedPaths,
-  expanded,
-  onToggle,
-  onSelect,
-  onCopyFile,
-  onCopyPath,
-  sizes,
-  isMeasuring,
-  onMeasure,
-  mtimes,
-  isReadingMtime,
-  onShowMtime,
-  deletingPath,
-  onDeletePath,
-  ...treeProps
-}: TreeNodeProps) {
+function TreeNode({ node, reveal, renameInput, depth, ...treeProps }: TreeNodeProps) {
+  const {
+    selectedPath, conflictedPaths, expanded, onToggle, onSelect, onCopyFile, onCopyPath,
+    sizes, isMeasuring, onMeasure, mtimes, isReadingMtime, onShowMtime, deletingPath, onDeletePath,
+  } = treeProps
   const directory = node.kind === "directory"
   const conflicted = !directory && conflictedPaths.has(node.path)
   const open = directory && expanded.has(node.path)
@@ -87,8 +149,15 @@ function TreeNode({
   const mtime = mtimes.get(node.path)
   const readingMtime = isReadingMtime(node.path)
   const deleting = deletingPath === node.path
+  const rowRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!reveal) return
+    rowRef.current?.scrollIntoView?.({ block: "nearest" })
+    if (directory) rowRef.current?.focus({ preventScroll: true })
+  }, [reveal, directory])
   const row = (
     <button
+      ref={rowRef}
       type="button"
       className={cn(
         "group flex h-8 w-full items-center gap-2 pr-2 text-left text-sm transition-colors hover:bg-accent/60 focus-visible:relative focus-visible:z-10 focus-visible:outline-1 focus-visible:outline-ring",
@@ -97,6 +166,12 @@ function TreeNode({
       style={{ paddingLeft: `min(${8 + depth * 14}px, 30%)` }}
       title={conflicted ? `${node.path}（合并冲突）` : node.path}
       aria-expanded={directory ? open : undefined}
+      aria-keyshortcuts="F2"
+      onKeyDown={(event) => {
+        if (event.key !== "F2" || event.repeat || event.nativeEvent.isComposing || deleting) return
+        event.preventDefault()
+        treeProps.onEdit(renameTarget(node))
+      }}
       aria-current={!directory && selectedPath === node.path ? "page" : undefined}
       onMouseDown={(event) => {
         // WKWebView 点击按钮不一定自动聚焦，显式聚焦以支持键盘复制和焦点恢复。
@@ -148,62 +223,48 @@ function TreeNode({
       )}
     </button>
   )
+  const actions = (
+    <>
+      <ContextMenuItem disabled={measuring} onSelect={() => onMeasure(node.path)}>
+        <Calculator />
+        {size === undefined ? "查看大小" : "重新计算大小"}
+      </ContextMenuItem>
+      <ContextMenuItem disabled={readingMtime} onSelect={() => onShowMtime(node.path)}>
+        <Clock />
+        {mtime === undefined ? "查看修改时间" : "刷新修改时间"}
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={() => onCopyFile(node.path)}>
+        <Copy />
+        {directory ? "复制目录" : "复制文件"}
+        {!directory && <ContextMenuShortcut>⌘C</ContextMenuShortcut>}
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={() => onCopyPath(node.path)}>
+        <Link2 />
+        {directory ? "复制目录路径" : "复制文件路径"}
+        {!directory && <ContextMenuShortcut>⌥⌘C</ContextMenuShortcut>}
+      </ContextMenuItem>
+      <ContextMenuItem
+        className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+        disabled={deleting}
+        onSelect={() => onDeletePath(node.path, node.kind)}
+      >
+        <Trash2 />
+        {directory ? "删除目录" : "删除文件"}
+      </ContextMenuItem>
+    </>
+  )
   return (
     <>
-      <ContextMenu>
-        <ContextMenuTrigger asChild onContextMenu={() => { if (!directory) onSelect(node.path) }}>
-          {row}
-        </ContextMenuTrigger>
-        <ContextMenuContent>
-          <ContextMenuItem disabled={measuring} onSelect={() => onMeasure(node.path)}>
-            <Calculator />
-            {size === undefined ? "查看大小" : "重新计算大小"}
-          </ContextMenuItem>
-          <ContextMenuItem disabled={readingMtime} onSelect={() => onShowMtime(node.path)}>
-            <Clock />
-            {mtime === undefined ? "查看修改时间" : "刷新修改时间"}
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={() => onCopyFile(node.path)}>
-            <Copy />
-            {directory ? "复制目录" : "复制文件"}
-            {!directory && <ContextMenuShortcut>⌘C</ContextMenuShortcut>}
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={() => onCopyPath(node.path)}>
-            <Link2 />
-            {directory ? "复制目录路径" : "复制文件路径"}
-            {!directory && <ContextMenuShortcut>⌥⌘C</ContextMenuShortcut>}
-          </ContextMenuItem>
-          <ContextMenuItem
-            className="text-destructive focus:bg-destructive/10 focus:text-destructive"
-            disabled={deleting}
-            onSelect={() => onDeletePath(node.path, node.kind)}
-          >
-            <Trash2 />
-            {directory ? "删除目录" : "删除文件"}
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
+      {renameInput || (
+        <ContextMenu>
+          <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+          <PathMenuContent repo={treeProps.repo} node={node} onEdit={treeProps.onEdit}>
+            {actions}
+          </PathMenuContent>
+        </ContextMenu>
+      )}
       {directory && open && (
-        <DirectoryNodes
-          parentPath={node.path}
-          depth={depth + 1}
-          selectedPath={selectedPath}
-          conflictedPaths={conflictedPaths}
-          expanded={expanded}
-          onToggle={onToggle}
-          onSelect={onSelect}
-          onCopyFile={onCopyFile}
-          onCopyPath={onCopyPath}
-          sizes={sizes}
-          isMeasuring={isMeasuring}
-          onMeasure={onMeasure}
-          mtimes={mtimes}
-          isReadingMtime={isReadingMtime}
-          onShowMtime={onShowMtime}
-          deletingPath={deletingPath}
-          onDeletePath={onDeletePath}
-          {...treeProps}
-        />
+        <DirectoryNodes parentPath={node.path} depth={depth + 1} {...treeProps} />
       )}
     </>
   )
@@ -222,12 +283,26 @@ function DirectoryNodes({
   ...treeProps
 }: DirectoryNodesProps) {
   const [limit, setLimit] = useState(PAGE_SIZE)
+  const [reveal, setReveal] = useState<string>()
   const page = useAsync(
-    () => ipc.listProjectDirectory(repo, parentPath, limit),
-    [repo, parentPath, limit, revision],
+    () => ipc.listProjectDirectory(repo, parentPath, limit, reveal),
+    [repo, parentPath, limit, revision, reveal],
+  )
+  const { target, onSubmitName, onCancelEdit } = treeProps
+  const input = target?.parent === parentPath && (
+    <PathNameInput
+      key={target.original?.path ?? target.kind}
+      target={target}
+      depth={depth}
+      onCancel={onCancelEdit}
+      onSubmit={async (name) => {
+        const path = await onSubmitName(name)
+        if (path) setReveal(path)
+      }}
+    />
   )
 
-  if (page.error) {
+  if (page.error && !input) {
     return (
       <div className="px-3 py-2 text-xs text-muted-foreground" style={{ paddingLeft: `min(${8 + depth * 14}px, 30%)` }}>
         <p className="text-destructive">目录读取失败</p>
@@ -240,7 +315,7 @@ function DirectoryNodes({
   }
 
   if (!page.data) {
-    return (
+    return input || (
       <p className="px-3 py-2 text-xs text-muted-foreground" style={{ paddingLeft: `min(${8 + depth * 14}px, 30%)` }}>
         正在读取目录…
       </p>
@@ -249,10 +324,13 @@ function DirectoryNodes({
 
   return (
     <>
+      {!target?.original && input}
       {page.data.nodes.map((node) => (
         <TreeNode
           key={`${node.kind}:${node.path}`}
           node={node}
+          reveal={node.path === reveal}
+          renameInput={node.path === target?.original?.path && input}
           depth={depth}
           repo={repo}
           revision={revision}
@@ -269,7 +347,7 @@ function DirectoryNodes({
           显示更多（剩余 {page.data.total - page.data.nodes.length} 项）
         </button>
       )}
-      {page.data.total === 0 && (
+      {!input && page.data.total === 0 && (
         <p className="px-3 py-2 text-xs text-muted-foreground" style={{ paddingLeft: `min(${8 + depth * 14}px, 30%)` }}>
           {parentPath ? "空目录" : "没有可显示的文件"}
         </p>
@@ -286,6 +364,8 @@ interface FileTreeProps {
   conflictedPaths: ReadonlySet<string>
   onSelect: (path: string) => void
   onOpenMatch: (path: string, match: ContentSearchMatch) => void
+  onRename: (path: string, name: string) => Promise<string>
+  onPathCreated: (path: string, kind: FileTreeNode["kind"]) => void
   onPathDeleted: (path: string, kind: FileTreeNode["kind"]) => void
 }
 
@@ -297,19 +377,58 @@ export function FileTree({
   conflictedPaths,
   onSelect,
   onOpenMatch,
+  onRename,
+  onPathCreated,
   onPathDeleted,
 }: FileTreeProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [target, setTarget] = useState<NameTarget | null>(null)
   const [deletingPath, setDeletingPath] = useState<string | null>(null)
   const deleteGeneration = useRef(0)
+  const editGeneration = useRef(0)
   const { sizes, measurePath, isMeasuring } = useFileSizes(repo, revision)
   const { mtimes, showMtime, isReadingMtime } = useFileMtimes(repo, revision)
 
   useEffect(() => {
-    deleteGeneration.current += 1
     setDeletingPath(null)
-    return () => { deleteGeneration.current += 1 }
+    setTarget(null)
+    return () => {
+      deleteGeneration.current += 1
+      editGeneration.current += 1
+    }
   }, [repo])
+
+  function startEdit(next: NameTarget) {
+    if (target?.saving || deletingPath) return
+    if (next.parent) setExpanded((current) => new Set(current).add(next.parent))
+    setTarget(next)
+  }
+
+  async function submitName(name: string) {
+    if (!target || target.saving) return null
+    const { parent, kind, original } = target
+    const generation = ++editGeneration.current
+    setTarget({ ...target, saving: true, error: undefined })
+    try {
+      let path: string
+      if (original) {
+        path = await onRename(original.path, name)
+      } else {
+        await ipc.createProjectPath(repo, parent, name, kind)
+        path = parent ? `${parent}/${name}` : name
+      }
+      if (generation !== editGeneration.current) return null
+      setTarget(null)
+      if (!original) onPathCreated(path, kind)
+      else if (kind === "directory") {
+        setExpanded((current) => new Set([...current].map((item) => renamedPath(item, original.path, path))))
+      }
+      return path
+    } catch (error) {
+      if (generation === editGeneration.current) setTarget({ ...target, error: errText(error) })
+      return null
+    }
+  }
 
   function toggle(path: string) {
     setExpanded((current) => {
@@ -362,6 +481,10 @@ export function FileTree({
   }
 
   const treeProps: TreeViewProps = {
+    target,
+    onEdit: startEdit,
+    onSubmitName: submitName,
+    onCancelEdit: () => setTarget(null),
     repo,
     revision,
     selectedPath,
@@ -386,9 +509,9 @@ export function FileTree({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 @max-[186px]/pane:gap-1 @max-[186px]/pane:px-1.5">
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate text-sm font-medium"><span className="@max-[160px]/pane:hidden">项目</span>文件</span>
+      <div className="flex h-12 shrink-0 items-center gap-0.5 border-b px-2.5 @max-[210px]/pane:px-1">
+        <div className="mr-auto flex min-w-0 flex-col pl-1.5 @max-[210px]/pane:pl-0">
+          <span className="truncate text-sm font-medium"><span className="@max-[184px]/pane:hidden">项目</span>文件</span>
           {(projectSize !== undefined || projectMeasuring) && (
             <span
               className="truncate text-xs tabular-nums text-muted-foreground"
@@ -401,7 +524,29 @@ export function FileTree({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="ml-auto"
+          className="@max-[210px]/pane:size-7"
+          title="在项目根目录新建文件"
+          aria-label="新建文件"
+          disabled={target?.saving}
+          onClick={() => startEdit({ parent: "", kind: "file" })}
+        >
+          <FilePlus2 />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="@max-[210px]/pane:size-7"
+          title="在项目根目录新建目录"
+          aria-label="新建目录"
+          disabled={target?.saving}
+          onClick={() => startEdit({ parent: "", kind: "directory" })}
+        >
+          <FolderPlus />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="@max-[210px]/pane:size-7"
           title="查看项目及一级子项大小"
           aria-label="查看项目及一级子项大小"
           disabled={projectMeasuring}
@@ -419,7 +564,17 @@ export function FileTree({
         onTreeKeyDown={handleTreeKeyDown}
         onSelect={onSelect}
         onOpenMatch={onOpenMatch}
-        tree={<DirectoryNodes parentPath="" depth={0} {...treeProps} />}
+        creating={!!target && !target.original}
+        tree={
+          <ContextMenu>
+            <ContextMenuTrigger asChild>
+              <div className="min-h-full">
+                <DirectoryNodes parentPath="" depth={0} {...treeProps} />
+              </div>
+            </ContextMenuTrigger>
+            <PathMenuContent repo={repo} onEdit={startEdit} />
+          </ContextMenu>
+        }
       />
     </div>
   )

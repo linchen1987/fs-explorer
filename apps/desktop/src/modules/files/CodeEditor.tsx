@@ -39,6 +39,7 @@ export function CodeEditor({
   const loadedValue = useRef<string | null>(value)
   const { resolvedTheme } = useTheme()
   const dark = resolvedTheme === "dark"
+  const modelPath = source?.path ?? path
   onChangeRef.current = onChange
 
   useEffect(() => {
@@ -94,6 +95,13 @@ export function CodeEditor({
     }
     // value、主题和只读能力由下方 Effect 增量同步，避免重建导致撤销栈丢失。
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelPath, large])
+
+  useEffect(() => {
+    if (large) return
+    const model = editorRef.current?.getModel()
+    const language = languageForPath(path)
+    if (model && model.getLanguageId() !== language) monaco.editor.setModelLanguage(model, language)
   }, [path, large])
 
   useEffect(() => {

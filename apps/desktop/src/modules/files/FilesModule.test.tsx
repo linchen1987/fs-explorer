@@ -9,7 +9,7 @@ import { FilesModule } from "./FilesModule"
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
-vi.mock("@/lib/ipc", () => ({ ipc: { readProjectFile: vi.fn(), saveProjectFile: vi.fn() } }))
+vi.mock("@/lib/ipc", () => ({ ipc: { readProjectFile: vi.fn(), saveProjectFile: vi.fn(), renameProjectPath: vi.fn() } }))
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ onCloseRequested: async () => () => {} }),
 }))
@@ -18,10 +18,18 @@ vi.mock("@/stores/projects", () => ({
   useProjectsStore: { setState: vi.fn() },
 }))
 vi.mock("@/components/layout/SidebarSplit", () => ({
-  SidebarSplit: ({ children }: { children: ReactNode }) => children,
+  SidebarSplit: ({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) => <>{sidebar}{children}</>,
   RestoreSidebar: () => null,
 }))
-vi.mock("./FileTree", () => ({ FileTree: () => null }))
+let rename: (path: string, name: string) => Promise<string>
+let created: (path: string, kind: "file" | "directory") => void
+vi.mock("./FileTree", () => ({
+  FileTree: ({ onPathCreated, onRename }: { onPathCreated: typeof created; onRename: typeof rename }) => {
+    rename = onRename
+    created = onPathCreated
+    return null
+  },
+}))
 
 let edit: (draft: EditorDraft) => void
 vi.mock("./CodeEditor", () => ({
@@ -79,4 +87,56 @@ it("确认前只接收文件信息，点击后才请求全文", async () => {
   await act(async () => confirm!.click())
   expect(read).toHaveBeenLastCalledWith(project.path, file.path, true)
   expect(container.textContent).toContain("编辑器")
+})
+
+it("新建目录不打断编辑，新建 Markdown 文件先保护草稿，确认后直接进入源码编辑", async () => {
+  const read = vi.mocked(ipc.readProjectFile)
+    .mockResolvedValueOnce(file)
+    .mockResolvedValueOnce({ ...file, path: "docs/new.md", size: 0, text: "" })
+  await act(async () => root.render(<FilesModule project={project} active />))
+  act(() => edit({ version: 2, read: () => "草稿" }))
+  await act(async () => created("docs", "directory"))
+  expect(container.textContent).toContain("未保存")
+  expect(document.querySelector("[role=alertdialog]")).toBeNull()
+  await act(async () => created("docs/new.md", "file"))
+  expect(read).toHaveBeenCalledOnce()
+  const dialog = document.querySelector("[role=alertdialog]")!
+  expect(dialog.textContent).toContain("放弃未保存的修改")
+  const discard = [...dialog.querySelectorAll("button")].find((button) => button.textContent === "放弃修改")
+  await act(async () => discard!.click())
+  expect(read).toHaveBeenLastCalledWith(project.path, "docs/new.md", false)
+  expect(container.textContent).toContain("编辑器")
+  expect(container.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("代码")
+})
+
+it("文件及父目录改名后保留未保存草稿并保存到新路径，历史记录也跟随新路径", async () => {
+  const read = vi.mocked(ipc.readProjectFile).mockImplementation(async (_repo, path) => ({ ...file, path }))
+  vi.mocked(ipc.saveProjectFile).mockResolvedValue(6)
+  vi.mocked(ipc.renameProjectPath).mockResolvedValue(undefined)
+  await act(async () => root.render(<FilesModule project={project} active />))
+  await act(async () => useFileNavigationStore.getState().openFile(project.path, "src/first.ts"))
+  await act(async () => useFileNavigationStore.getState().openFile(project.path, "src/second.ts"))
+  const draft = vi.fn(() => "草稿")
+  act(() => edit({ version: 3, read: draft }))
+  await act(async () => { await rename("src/second.ts", "new.js") })
+  await act(async () => { await rename("src", "lib") })
+  expect(ipc.renameProjectPath).toHaveBeenCalledWith("/repo", "src/second.ts", "new.js")
+  expect(container.textContent).toContain("lib/new.js")
+  expect(container.textContent).toContain("未保存")
+  expect(read).toHaveBeenCalledTimes(3)
+  expect(draft).not.toHaveBeenCalled()
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true })) })
+  expect(ipc.saveProjectFile).toHaveBeenCalledWith("/repo", "lib/new.js", "草稿")
+  await act(async () => container.querySelector<HTMLButtonElement>("button[aria-label='后退']")!.click())
+  expect(read).toHaveBeenLastCalledWith("/repo", "lib/first.ts", false)
+})
+
+it("改名失败时保留原路径和草稿", async () => {
+  vi.mocked(ipc.readProjectFile).mockResolvedValue(file)
+  vi.mocked(ipc.renameProjectPath).mockRejectedValueOnce(new Error("已存在"))
+  await act(async () => root.render(<FilesModule project={project} active />))
+  act(() => edit({ version: 2, read: () => "修改" }))
+  await act(async () => { await expect(rename(file.path, "new.html")).rejects.toThrow("已存在") })
+  expect(container.textContent).toContain(file.path)
+  expect(container.textContent).toContain("未保存")
 })

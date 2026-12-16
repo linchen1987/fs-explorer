@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import type { ContentSearchMatch } from "@fs-explorer/core"
+import type { ContentSearchMatch, FileTreeNode } from "@fs-explorer/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { confirm } from "@tauri-apps/plugin-dialog"
 import { toast } from "sonner"
@@ -20,16 +20,19 @@ import {
 } from "@/components/ui/alert-dialog"
 import { SidebarSplit } from "@/components/layout/SidebarSplit"
 import type { ModuleProps } from "@/modules/registry"
+import { isMediaPath } from "./FileTypeIcon"
 import { FileTree } from "./FileTree"
-import { hasPreview, isMarkdown, isSvg, LARGE_FILE_SIZE, type FileViewMode } from "./FileContentView"
+import { hasPreview, isHtml, isMarkdown, isSvg, LARGE_FILE_SIZE, type FileViewMode } from "./FileContentView"
 import { isPreviewToggleShortcut } from "./html-preview"
 import type { EditorDraft } from "./CodeEditor"
 import { FileViewer } from "./FileViewer"
-import { EMPTY_FILE_HISTORY, moveFileHistory, pushFileHistory, removeDeletedPath } from "./file-history"
+import { EMPTY_FILE_HISTORY, moveFileHistory, pushFileHistory, removeDeletedPath, renamedPath } from "./file-history"
 import type { FileRevealLocation } from "./file-location"
 
+type FileSelection = { path: string; match?: ContentSearchMatch; created?: boolean }
+
 type PendingAction =
-  | { type: "select"; path: string; match?: ContentSearchMatch }
+  | ({ type: "select" } & FileSelection)
   | { type: "history"; index: number }
 
 export function FilesModule({ project, active }: ModuleProps) {
@@ -59,14 +62,19 @@ export function FilesModule({ project, active }: ModuleProps) {
     [status.data],
   )
 
-  const requestKey = selectedPath ? `${repo}:${selectedPath}` : null
+  // 文档身份只在切换文件时变化。重命名保留同一个 Monaco 模型和撤销栈。
+  const [documentId, setDocumentId] = useState(0)
+  const requestKey = selectedPath ? `${repo}:${documentId}` : null
   const content = useAsync(
     () => selectedPath && requestKey
       ? ipc.readProjectFile(repo, selectedPath, confirmedKey === requestKey).then((file) => ({ key: requestKey, file }))
       : Promise.resolve(null),
-    [repo, selectedPath, confirmedKey],
+    [requestKey, confirmedKey],
   )
-  const file = content.data?.key === requestKey ? content.data.file : null
+  const source = content.data?.key === requestKey ? content.data.file : null
+  const file = useMemo(() => source && selectedPath && source.path !== selectedPath
+    ? { ...source, path: selectedPath }
+    : source, [source, selectedPath])
 
   const defaultPreview = file?.kind === "text" && file.size <= LARGE_FILE_SIZE
     && (isMarkdown(file.path) || isSvg(file.path))
@@ -78,7 +86,7 @@ export function FilesModule({ project, active }: ModuleProps) {
     setSavedTextSize(null)
     savingRef.current = false
     setSaving(false)
-  }, [file])
+  }, [source])
 
   const dirty = file?.kind === "text" && draft !== null && draft.version !== savedVersion
   const previewText = useMemo(
@@ -144,12 +152,55 @@ export function FilesModule({ project, active }: ModuleProps) {
     if (!dirty && !savingRef.current) content.reload()
   })
 
+  function handlePathCreated(path: string, kind: FileTreeNode["kind"]) {
+    setFilesRevision((current) => current + 1)
+    status.reload()
+    if (kind === "file") requestSelection({ path, created: true })
+  }
+
+  async function rename(path: string, name: string) {
+    if (savingRef.current) throw new Error("请等待当前操作完成后重试")
+    const next = path.slice(0, path.lastIndexOf("/") + 1) + name
+    const current = selectedPath && renamedPath(selectedPath, path, next)
+    const affected = current && current !== selectedPath
+    const media = affected && isMediaPath(current)
+    if (media && dirtyRef.current) throw new Error("请先保存文本修改，再改为图片或视频扩展名")
+
+    // 保存与重命名互斥，避免保存落到旧位置。
+    savingRef.current = true
+    setSaving(true)
+    try {
+      await ipc.renameProjectPath(repo, path, name)
+      setHistory((history) => ({
+        ...history,
+        paths: history.paths.map((item) => renamedPath(item, path, next)),
+      }))
+      if (affected) {
+        setRevealLocation(null)
+        if (source?.kind !== "text" || (media && !dirtyRef.current)) {
+          setDocumentId((id) => id + 1)
+          setConfirmedKey(null)
+          setMode(null)
+        } else if (mode === "code" || !(isMarkdown(current) || isSvg(current) || isHtml(current))) {
+          setMode("code")
+        }
+      }
+      setFilesRevision((value) => value + 1)
+      status.reload()
+      return next
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+
   function handlePathDeleted(path: string, kind: "file" | "directory") {
     setHistory((current) => removeDeletedPath(current, path, kind))
     emitRefresh()
   }
 
   function resetViewer() {
+    setDocumentId((id) => id + 1)
     setDraft(null)
     setSavedVersion(0)
     setSavedTextSize(null)
@@ -168,11 +219,15 @@ export function FilesModule({ project, active }: ModuleProps) {
     })
   }
 
-  function activateSelection(path: string, match?: ContentSearchMatch) {
+  function activateSelection({ path, match, created }: FileSelection) {
     setHistory((current) => pushFileHistory(current, path))
     resetViewer()
     if (match) revealMatch(path, match)
-    else setRevealLocation(null)
+    else if (created) {
+      // 新建 Markdown、SVG 等也直接从第一行开始编辑。
+      setMode("code")
+      setRevealLocation({ path, lineNumber: 1, column: 1, endColumn: 1, requestId: ++revealRequestId.current })
+    } else setRevealLocation(null)
   }
 
   function activateHistory(index: number) {
@@ -184,13 +239,18 @@ export function FilesModule({ project, active }: ModuleProps) {
   }
 
   function selectFile(path: string, match?: ContentSearchMatch) {
-    if (!path || saving) return
+    requestSelection({ path, match })
+  }
+
+  function requestSelection(selection: FileSelection) {
+    const { path, match } = selection
+    if (!path || savingRef.current) return
     if (path === selectedPath) {
       if (match) revealMatch(path, match)
       return
     }
-    if (dirty) setPending({ type: "select", path, match })
-    else activateSelection(path, match)
+    if (dirtyRef.current) setPending({ type: "select", ...selection })
+    else activateSelection(selection)
   }
 
   function goHistory(offset: number) {
@@ -210,7 +270,7 @@ export function FilesModule({ project, active }: ModuleProps) {
     const action = pending
     setPending(null)
     if (!action) return
-    if (action.type === "select") activateSelection(action.path, action.match)
+    if (action.type === "select") activateSelection(action)
     else activateHistory(action.index)
   }
 
@@ -272,6 +332,8 @@ export function FilesModule({ project, active }: ModuleProps) {
           conflictedPaths={conflictedPaths}
           onSelect={selectFile}
           onOpenMatch={selectFile}
+          onRename={rename}
+          onPathCreated={handlePathCreated}
           onPathDeleted={handlePathDeleted}
         />
       }>
@@ -280,6 +342,7 @@ export function FilesModule({ project, active }: ModuleProps) {
           selectedPath={selectedPath}
           conflicted={selectedPath ? conflictedPaths.has(selectedPath) : false}
           file={file}
+          source={source ?? undefined}
           savedTextSize={savedTextSize}
           loading={content.loading}
           error={content.error}

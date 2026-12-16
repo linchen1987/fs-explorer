@@ -12,6 +12,12 @@ function extension(path: string) {
   return path.split(".").pop()?.toLocaleLowerCase() ?? ""
 }
 
+export function isMediaPath(path: string) {
+  if (path.lastIndexOf(".") <= path.lastIndexOf("/") + 1) return false
+  const ext = extension(path)
+  return IMAGE_EXTENSIONS.has(ext) || VIDEO_EXTENSIONS.has(ext)
+}
+
 export function FileTypeIcon({ path, className = "size-3.5 shrink-0 text-muted-foreground" }: {
   path: string
   className?: string

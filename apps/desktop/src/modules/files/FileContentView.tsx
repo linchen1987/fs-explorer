@@ -65,6 +65,7 @@ function SvgPreview({ text }: { text: string }) {
 interface TextFileContentProps {
   repo: string
   file: ProjectFileContent
+  source?: ProjectFileContent
   text: string
   readOnly: boolean
   mode: FileViewMode
@@ -79,6 +80,7 @@ interface TextFileContentProps {
 function TextFileContent({
   repo,
   file,
+  source = file,
   text,
   readOnly,
   mode,
@@ -123,7 +125,7 @@ function TextFileContent({
           <Suspense fallback={<EditorLoading />}>
             <CodeEditor
               path={file.path}
-              source={file}
+              source={source}
               large={large}
               value={file.text ?? ""}
               readOnly={readOnly}
@@ -155,6 +157,7 @@ function TextFileContent({
 interface FileContentViewProps {
   repo: string
   file: ProjectFileContent
+  source?: ProjectFileContent
   text: string
   readOnly?: boolean
   mode: FileViewMode
@@ -169,6 +172,7 @@ interface FileContentViewProps {
 export function FileContentView({
   repo,
   file,
+  source = file,
   text,
   readOnly = false,
   mode,
@@ -218,7 +222,8 @@ export function FileContentView({
 
   return (
     <TextFileContent
-      key={`${repo}:${file.path}:${file.kind}`}
+      key={`${repo}:${source.path}:${file.kind}`}
+      source={source}
       repo={repo}
       file={file}
       text={text}

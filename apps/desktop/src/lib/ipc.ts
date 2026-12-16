@@ -11,6 +11,7 @@ import type {
   ContentSearchResult,
   FileSearchOptions,
   FileSearchResult,
+  FileTreeNode,
   FileTreePage,
   HistoryPage,
   Project,
@@ -23,11 +24,11 @@ import type {
 const projectDirectoryRequests = new Map<string, Promise<FileTreePage>>()
 
 /** React 开发模式的双重 Effect 与连续展开共享同一目录请求。 */
-function listProjectDirectory(repo: string, parent: string, limit: number): Promise<FileTreePage> {
-  const key = JSON.stringify([repo, parent, limit])
+function listProjectDirectory(repo: string, parent: string, limit: number, reveal?: string): Promise<FileTreePage> {
+  const key = JSON.stringify([repo, parent, limit, reveal])
   const existing = projectDirectoryRequests.get(key)
   if (existing) return existing
-  const request = invoke<FileTreePage>("list_project_directory", { repo, parent, limit }).finally(() => {
+  const request = invoke<FileTreePage>("list_project_directory", { repo, parent, limit, reveal }).finally(() => {
     projectDirectoryRequests.delete(key)
   })
   projectDirectoryRequests.set(key, request)
@@ -88,6 +89,12 @@ export const ipc = {
     invoke<{ text: string; pageCount: number }>("read_project_text_page", { repo, path, page }),
   saveProjectFile: (repo: string, path: string, content: string) =>
     invoke<number>("save_project_file", { repo, path, content }),
+  createProjectPath: (repo: string, parent: string, name: string, kind: FileTreeNode["kind"]) =>
+    invoke<void>("create_project_path", { repo, parent, name, kind }),
+  renameProjectPath: (repo: string, path: string, name: string) =>
+    invoke<void>("rename_project_path", { repo, path, name }),
+  openInFileManager: (repo: string, path: string) =>
+    invoke<void>("open_in_file_manager", { repo, path }),
   deleteProjectPath: (repo: string, path: string) =>
     invoke<void>("delete_project_path", { repo, path }),
   copyFilesToClipboard: (repo: string, paths: string[]) =>

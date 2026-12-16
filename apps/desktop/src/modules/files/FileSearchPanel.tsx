@@ -105,6 +105,7 @@ interface FileSearchPanelProps {
   revision: number
   active: boolean
   selectedPath: string | null
+  creating?: boolean
   tree: ReactNode
   treeRef: RefObject<HTMLDivElement | null>
   onTreeKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void
@@ -117,6 +118,7 @@ export function FileSearchPanel({
   revision,
   active,
   selectedPath,
+  creating,
   tree,
   treeRef,
   onTreeKeyDown,
@@ -151,6 +153,12 @@ export function FileSearchPanel({
     inputRef.current?.focus()
     inputRef.current?.select()
   }, [active, consumeSearch, repo, searchRequest])
+
+  useEffect(() => {
+    if (!creating) return
+    setMode("files")
+    setQuery("")
+  }, [creating])
 
   const pathMode = mode === "files" && query.startsWith("/")
   const pathCompletion = usePathCompletion(repo, revision, query, pathMode)

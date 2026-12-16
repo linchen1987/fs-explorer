@@ -1,4 +1,4 @@
-//! 仓库文件列表、读取与文本保存。
+//! 项目文件浏览、编辑、重命名、删除与系统文件管理器定位。
 
 use base64::{Engine as _, engine::general_purpose};
 use serde::Serialize;
@@ -247,7 +247,12 @@ pub(crate) fn resolve_copy_target(repo: &str, path: &str) -> Result<PathBuf, Str
 }
 
 /// 只读取一个目录的直接子节点；ignored 文件与目录不做过滤，仅排除 .git。
-pub fn list_directory(repo: &str, parent: &str, limit: usize) -> Result<FileTreePage, String> {
+pub fn list_directory(
+    repo: &str,
+    parent: &str,
+    limit: usize,
+    reveal: Option<&str>,
+) -> Result<FileTreePage, String> {
     let directory = resolve_directory(repo, parent)?;
     let prefix = if parent.is_empty() {
         String::new()
@@ -289,7 +294,16 @@ pub fn list_directory(repo: &str, parent: &str, limit: usize) -> Result<FileTree
     files.sort_unstable_by(|a: &FileTreeNode, b| a.name.cmp(&b.name));
     let total = directories.len() + files.len();
     directories.extend(files);
+    // 新建或重命名的项可能排在当前分页之外，只额外返回这一项。
+    let extra = reveal.and_then(|path| {
+        directories
+            .iter()
+            .skip(limit)
+            .find(|node| node.path == path)
+            .cloned()
+    });
     directories.truncate(limit);
+    directories.extend(extra);
     Ok(FileTreePage {
         nodes: directories,
         total,
@@ -454,21 +468,189 @@ pub fn save_file(repo: &str, path: &str, content: &str) -> Result<(), String> {
     fs::write(&full_path, content).map_err(|e| format!("保存文件失败 {path}: {e}"))
 }
 
-/// 删除仓库内文件、目录或最终符号链接；实际目录递归删除，链接只删除自身。
-pub fn delete_path(repo: &str, path: &str) -> Result<(), String> {
+#[derive(serde::Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum CreateKind {
+    File,
+    Directory,
+}
+
+fn validate_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() || name == "." || name == ".." {
+        return Err("请输入有效的名称".into());
+    }
+    if name.contains(['/', '\\', '\0']) || Path::new(name).file_name() != Some(name.as_ref()) {
+        return Err("名称不能包含路径分隔符或无效字符".into());
+    }
+    if name.eq_ignore_ascii_case(".git") {
+        return Err("不能使用 .git 作为名称".into());
+    }
+    Ok(())
+}
+
+/// 只在已解析的项目目录下创建一个直接子项。由文件系统原子地拒绝重名和已有链接。
+pub fn create_path(repo: &str, parent: &str, name: &str, kind: CreateKind) -> Result<(), String> {
+    validate_name(name)?;
+    let directory = resolve_existing_path(repo, parent)?;
+    if !directory.is_dir() {
+        return Err(format!("路径不是目录: {parent}"));
+    }
+    let path = directory.join(name);
+    match kind {
+        CreateKind::File => fs::File::create_new(path).map(drop),
+        CreateKind::Directory => fs::create_dir(path),
+    }
+    .map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => format!("已存在名为「{name}」的文件或目录"),
+        _ => format!("无法创建「{name}」: {e}"),
+    })
+}
+
+/// 只解析父目录，重命名、删除和文件管理器定位都操作目录项本身，不跟随末尾的链接。
+fn resolve_entry(repo: &str, path: &str) -> Result<PathBuf, String> {
     validate_relative_path(path, false)?;
+    if path.contains('\0') {
+        return Err("路径包含无效字符".into());
+    }
     let root = repo_root(repo)?;
     let relative = Path::new(path);
     let name = relative
         .file_name()
-        .ok_or_else(|| format!("删除路径必须包含文件或目录名称: {path}"))?;
+        .ok_or_else(|| format!("路径必须包含文件或目录名称: {path}"))?;
     let parent = relative.parent().unwrap_or_else(|| Path::new(""));
     let canonical_parent = fs::canonicalize(root.join(parent))
-        .map_err(|e| format!("删除路径的父目录不存在或无法访问 {path}: {e}"))?;
+        .map_err(|e| format!("路径的父目录不存在或无法访问 {path}: {e}"))?;
     ensure_resolved_path_safe(&root, &canonical_parent, path)?;
 
-    // 不 canonicalize 最终组件，避免跟随外部、损坏或指向目录的符号链接。
-    let full_path = canonical_parent.join(name);
+    Ok(canonical_parent.join(name))
+}
+
+// 普通 rename 会覆盖已有目标，使用系统提供的排他重命名，避免检查后再写入的竞态。
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: 两个 CString 在系统调用返回前一直有效。
+    #[cfg(target_os = "macos")]
+    let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    #[cfg(target_os = "linux")]
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(windows)]
+fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileW(from: *const u16, to: *const u16) -> i32;
+    }
+    let wide = |path: &Path| {
+        path.as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect::<Vec<_>>()
+    };
+    // SAFETY: MoveFileW 接收以空字符结尾的 UTF-16 路径，目标存在时会失败。
+    if unsafe { MoveFileW(wide(from).as_ptr(), wide(to).as_ptr()) } != 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn rename_exclusive(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::other("当前平台暂不支持重命名"))
+}
+
+pub fn rename_path(repo: &str, path: &str, name: &str) -> Result<(), String> {
+    validate_name(name)?;
+    let from = resolve_entry(repo, path)?;
+    let to = from.with_file_name(name);
+    if from == to {
+        return fs::symlink_metadata(from)
+            .map(drop)
+            .map_err(|e| format!("无法访问 {path}: {e}"));
+    }
+    rename_exclusive(&from, &to).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => format!("已存在名为「{name}」的文件或目录"),
+        _ => format!("无法重命名「{path}」: {e}"),
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum FileManagerAction {
+    OpenDirectory(PathBuf),
+    Reveal(PathBuf),
+    #[cfg(target_os = "macos")]
+    RevealLink(PathBuf),
+}
+
+fn file_manager_action(repo: &str, path: &str) -> Result<FileManagerAction, String> {
+    let entry = if path.is_empty() {
+        repo_root(repo)?
+    } else {
+        resolve_entry(repo, path)?
+    };
+    let metadata = fs::symlink_metadata(&entry).map_err(|e| format!("无法访问 {path}: {e}"))?;
+    // macOS 上插件的 reveal_item_in_dir 会先解析链接，保留原有的链接自身定位行为。
+    #[cfg(target_os = "macos")]
+    if metadata.is_symlink() {
+        return Ok(FileManagerAction::RevealLink(entry));
+    }
+    if metadata.is_dir() {
+        Ok(FileManagerAction::OpenDirectory(entry))
+    } else {
+        Ok(FileManagerAction::Reveal(entry))
+    }
+}
+
+pub fn open_in_file_manager(repo: &str, path: &str) -> Result<(), String> {
+    use FileManagerAction::*;
+    match file_manager_action(repo, path)? {
+        OpenDirectory(directory) => {
+            // Windows 资源管理器使用常规路径，macOS 指定 Finder 避免执行 .app 包。
+            #[cfg(windows)]
+            let directory = dunce::simplified(&directory);
+            let app = cfg!(target_os = "macos").then_some("Finder");
+            tauri_plugin_opener::open_path(directory, app)
+        }
+        Reveal(entry) => tauri_plugin_opener::reveal_item_in_dir(entry),
+        #[cfg(target_os = "macos")]
+        RevealLink(entry) => {
+            let output = std::process::Command::new("/usr/bin/open")
+                .arg("-R")
+                .arg(entry)
+                .output()
+                .map_err(|e| format!("无法启动 Finder: {e}"))?;
+            return if output.status.success() {
+                Ok(())
+            } else {
+                Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+            };
+        }
+    }
+    .map_err(|e| format!("无法在文件管理器中访问「{}」: {e}", display_parent(path)))
+}
+
+/// 删除仓库内文件、目录或最终符号链接；实际目录递归删除，链接只删除自身。
+pub fn delete_path(repo: &str, path: &str) -> Result<(), String> {
+    let full_path = resolve_entry(repo, path)?;
     let metadata = fs::symlink_metadata(&full_path)
         .map_err(|e| format!("无法读取待删除路径信息 {path}: {e}"))?;
     let file_type = metadata.file_type();
@@ -619,6 +801,172 @@ mod tests {
         )
         .unwrap();
         dir
+    }
+
+    #[test]
+    fn create_project_entries_and_reveal_beyond_page() {
+        use CreateKind::*;
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_str().unwrap();
+        create_path(repo, "", "笔记", Directory).unwrap();
+        create_path(repo, "笔记", ".config", Directory).unwrap();
+        create_path(repo, "笔记", "新文件.md", File).unwrap();
+        let path = "笔记/新文件.md";
+        assert_eq!(read_file(repo, path).unwrap().text.as_deref(), Some(""));
+        save_file(repo, path, "内容").unwrap();
+        let page = list_directory(repo, "笔记", 1, Some(path)).unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(page.nodes[1].path, path);
+        assert_eq!(list_directory(repo, "笔记", 2, Some(path)).unwrap(), page);
+        for kind in [File, Directory] {
+            assert!(
+                create_path(repo, "笔记", "新文件.md", kind)
+                    .unwrap_err()
+                    .contains("已存在")
+            );
+            assert!(create_path(repo, "", "笔记", kind).is_err());
+            assert!(create_path(repo, path, "child", kind).is_err());
+        }
+        assert_eq!(fs::read_to_string(dir.path().join(path)).unwrap(), "内容");
+    }
+
+    #[test]
+    fn create_requires_a_single_name_and_existing_project_directory() {
+        use CreateKind::*;
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_str().unwrap();
+        fs::create_dir(dir.path().join(".git")).unwrap();
+        for kind in [File, Directory] {
+            for name in [
+                "", "  ", ".", "..", ".GiT", "a/b", "a\\b", "a\0b", "../out", "/abs",
+            ] {
+                assert!(create_path(repo, "", name, kind).is_err(), "{name}");
+            }
+            for parent in ["..", ".git", "missing", repo] {
+                assert!(
+                    create_path(repo, parent, "child", kind).is_err(),
+                    "{parent}"
+                );
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_rejects_unsafe_parent_links_and_existing_dangling_links() {
+        use CreateKind::*;
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_str().unwrap();
+        fs::create_dir_all(dir.path().join("nested/.git")).unwrap();
+        symlink("nested/.git", dir.path().join("hidden")).unwrap();
+        symlink(outside.path(), dir.path().join("external")).unwrap();
+        symlink(outside.path().join("new"), dir.path().join("link")).unwrap();
+        for kind in [File, Directory] {
+            assert!(create_path(repo, "external", "new", kind).is_err());
+            assert!(create_path(repo, "hidden", "new", kind).is_err());
+            assert!(create_path(repo, "", "link", kind).is_err());
+        }
+        assert!(!outside.path().join("new").exists());
+    }
+
+    #[test]
+    fn rename_moves_one_entry_without_replacing_any_destination() {
+        let dir = size_fixture();
+        let repo = dir.path().to_str().unwrap();
+        rename_path(repo, "docs/a.txt", "笔记 1.md").unwrap();
+        rename_path(repo, "docs", "项目").unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("项目/笔记 1.md")).unwrap(),
+            "abc"
+        );
+        assert!(dir.path().join("项目/nested/b.bin").exists());
+        assert!(!dir.path().join("docs").exists());
+        assert!(rename_path(repo, "项目", "empty").is_err());
+        assert!(
+            rename_path(repo, "root.txt", "z.txt")
+                .unwrap_err()
+                .contains("已存在")
+        );
+        assert_eq!(fs::read_to_string(dir.path().join("z.txt")).unwrap(), "zz");
+        rename_path(repo, "root.txt", "ROOT.txt").unwrap();
+        assert!(
+            fs::read_dir(dir.path())
+                .unwrap()
+                .any(|entry| entry.unwrap().file_name() == "ROOT.txt")
+        );
+    }
+
+    #[test]
+    fn rename_cannot_escape_or_change_git_metadata() {
+        let dir = temp_repo();
+        let repo = dir.path().to_str().unwrap();
+        fs::write(dir.path().join("ok"), "keep").unwrap();
+        for name in ["", "..", ".", ".git", ".GiT", "a/b", "../out", "/absolute"] {
+            assert!(rename_path(repo, "ok", name).is_err());
+        }
+        for path in ["", "..", ".git", ".git/config", "missing", repo] {
+            assert!(rename_path(repo, path, "new").is_err());
+        }
+        assert!(dir.path().join("ok").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_moves_links_without_following_them() {
+        use std::os::unix::fs::symlink;
+        let dir = size_fixture();
+        let outside = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_str().unwrap();
+        fs::write(outside.path().join("file"), "outside").unwrap();
+        symlink(outside.path(), dir.path().join("link")).unwrap();
+        symlink("missing", dir.path().join("broken")).unwrap();
+        assert!(rename_path(repo, "link/file", "other").is_err());
+        assert!(rename_path(repo, "root.txt", "broken").is_err());
+        rename_path(repo, "link", "renamed").unwrap();
+        assert!(dir.path().join("renamed").is_symlink());
+        assert!(outside.path().join("file").exists());
+    }
+
+    #[test]
+    fn file_manager_opens_directories_and_reveals_files_without_launching_them() {
+        use FileManagerAction::*;
+        let dir = size_fixture();
+        let repo = dir.path().to_str().unwrap();
+        let root = repo_root(repo).unwrap();
+        let file = "docs/带 空格, &.exe";
+        fs::write(root.join(file), "text").unwrap();
+        assert_eq!(
+            file_manager_action(repo, "").unwrap(),
+            OpenDirectory(root.clone())
+        );
+        assert_eq!(
+            file_manager_action(repo, "docs").unwrap(),
+            OpenDirectory(root.join("docs"))
+        );
+        assert_eq!(
+            file_manager_action(repo, file).unwrap(),
+            Reveal(root.join(file))
+        );
+        for path in ["../out", ".git", "docs/.GIT/config", "missing", repo] {
+            assert!(file_manager_action(repo, path).is_err(), "{path}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn file_manager_reveals_links_without_following_external_targets() {
+        let dir = size_fixture();
+        let repo = dir.path().to_str().unwrap();
+        let link = repo_root(repo).unwrap().join("link");
+        let outside = size_fixture();
+        std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+        assert_eq!(
+            file_manager_action(repo, "link").unwrap(),
+            FileManagerAction::RevealLink(link)
+        );
+        assert!(file_manager_action(repo, "link/root.txt").is_err());
     }
 
     fn size_fixture() -> tempfile::TempDir {
@@ -1000,7 +1348,7 @@ mod tests {
         fs::write(dir.path().join("ignored-by-repo.fixture"), "ignored").unwrap();
         fs::write(dir.path().join("ignored-dir/child.txt"), "ignored").unwrap();
 
-        let root = list_directory(repo, "", 200).unwrap();
+        let root = list_directory(repo, "", 200, None).unwrap();
         let entries: Vec<(&str, &str)> = root
             .nodes
             .iter()
@@ -1020,10 +1368,10 @@ mod tests {
         assert_eq!(root.total, 6);
         assert!(!root.nodes.iter().any(|node| node.path == ".git"));
 
-        let nested = list_directory(repo, "nested", 200).unwrap();
+        let nested = list_directory(repo, "nested", 200, None).unwrap();
         assert_eq!(nested.nodes[0].path, "nested/child.txt");
         assert_eq!(nested.nodes[0].kind, "file");
-        let first = list_directory(repo, "", 1).unwrap();
+        let first = list_directory(repo, "", 1, None).unwrap();
         assert_eq!(first.total, 6);
         assert_eq!(first.nodes.len(), 1);
         assert_eq!(first.nodes[0].path, "ignored-dir");
@@ -1059,7 +1407,7 @@ mod tests {
         run(&["commit", "-qam", "current"]);
         assert!(crate::git::run_git(Some(repo), &["merge", "feature"]).is_err());
 
-        let root = list_directory(repo, "", 200).unwrap();
+        let root = list_directory(repo, "", 200, None).unwrap();
         assert_eq!(root.nodes.len(), 1);
         assert_eq!(root.nodes[0].path, "conflict.txt");
         let file = read_file(repo, "conflict.txt").unwrap();
@@ -1260,7 +1608,7 @@ mod tests {
             absolute.as_str(),
         ] {
             assert!(
-                list_directory(repo, path, 200).is_err(),
+                list_directory(repo, path, 200, None).is_err(),
                 "directory path should fail: {path}"
             );
         }
@@ -1288,7 +1636,7 @@ mod tests {
         assert!(read_file(repo, "escape-dir/secret.txt").is_err());
         assert!(read_file(repo, "git-metadata-link/config").is_err());
         assert!(save_file(repo, "escape.txt", "changed").is_err());
-        assert!(list_directory(repo, "escape-dir", 200).is_err());
+        assert!(list_directory(repo, "escape-dir", 200, None).is_err());
         assert_eq!(search_files(repo, "secret", 200).unwrap().total, 0);
         assert_eq!(fs::read_to_string(secret).unwrap(), "secret");
     }

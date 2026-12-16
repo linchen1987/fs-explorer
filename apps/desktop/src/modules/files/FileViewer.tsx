@@ -18,6 +18,7 @@ interface FileViewerProps {
   selectedPath: string | null
   conflicted: boolean
   file: ProjectFileContent | null
+  source?: ProjectFileContent
   savedTextSize?: number | null
   loading: boolean
   error: string | null
@@ -41,6 +42,7 @@ export function FileViewer({
   selectedPath,
   conflicted,
   file,
+  source,
   savedTextSize,
   loading,
   error,
@@ -183,6 +185,7 @@ export function FileViewer({
           <FileContentView
             repo={repo}
             file={file}
+            source={source}
             text={text}
             mode={mode}
             revealLocation={revealLocation}

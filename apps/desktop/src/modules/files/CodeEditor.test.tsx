@@ -8,6 +8,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const mocks = vi.hoisted(() => {
   const model = {
+    getLanguageId: vi.fn(() => "typescript"),
     getAlternativeVersionId: vi.fn(() => 1),
     getValue: vi.fn(() => "first\nsecond match\n"),
     setValue: vi.fn(),
@@ -24,12 +25,12 @@ const mocks = vi.hoisted(() => {
     focus: vi.fn(),
     dispose: vi.fn(),
   }
-  return { model, editor, create: vi.fn(() => editor), setTheme: vi.fn() }
+  return { model, editor, setModelLanguage: vi.fn(), create: vi.fn(() => editor), setTheme: vi.fn() }
 })
 
 vi.mock("./monaco", () => ({
-  monaco: { editor: { create: mocks.create, setTheme: mocks.setTheme } },
-  languageForPath: () => "typescript",
+  monaco: { editor: { setModelLanguage: mocks.setModelLanguage, create: mocks.create, setTheme: mocks.setTheme } },
+  languageForPath: (path: string) => path.endsWith(".js") ? "javascript" : "typescript",
   monacoTheme: () => "test-theme",
 }))
 
@@ -116,4 +117,17 @@ describe("CodeEditor 搜索结果定位", () => {
     change.mock.calls[1][0].read()
     expect(mocks.model.getValue).toHaveBeenCalledOnce()
   })
+})
+
+it("重命名只更新语言，不重建模型或覆盖正在编辑的文本", async () => {
+  const source = { path: "src/main.ts", size: 3, kind: "text" as const, text: "abc", data: null, mime: null }
+  await act(async () => root.render(<CodeEditor path={source.path} source={source} value="abc" />))
+  const notify = mocks.editor.onDidChangeModelContent.mock.calls.at(-1)![0]
+  notify()
+  vi.clearAllMocks()
+  await act(async () => root.render(<CodeEditor path="lib/index.js" source={source} value="abc" />))
+  expect(mocks.setModelLanguage).toHaveBeenCalledWith(mocks.model, "javascript")
+  expect(mocks.create).not.toHaveBeenCalled()
+  expect(mocks.model.dispose).not.toHaveBeenCalled()
+  expect(mocks.model.setValue).not.toHaveBeenCalled()
 })
