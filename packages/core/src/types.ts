@@ -134,11 +134,11 @@ export interface CommitChanges {
   totalDeletions: number
 }
 
-/** 文件查看器读取结果；文本存放在 text，图片/视频使用 base64 data。 */
+/** confirm 等待确认后加载全文，paged 按页只读。两者均不含正文。 */
 export interface ProjectFileContent {
   path: string
   size: number
-  kind: "text" | "image" | "video" | "binary"
+  kind: "text" | "confirm" | "paged" | "image" | "video" | "binary"
   text: string | null
   data: string | null
   mime: string | null

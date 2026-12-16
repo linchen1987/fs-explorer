@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { FileContentView, isHtml, isMarkdown, isSvg, type FileViewMode } from "./FileContentView"
+import { FileContentView, hasPreview, isHtml, LARGE_FILE_SIZE, type FileViewMode } from "./FileContentView"
+import type { EditorDraft } from "./CodeEditor"
 import type { FileRevealLocation } from "./file-location"
 import { formatFileSize } from "./file-size"
 
@@ -17,6 +18,7 @@ interface FileViewerProps {
   selectedPath: string | null
   conflicted: boolean
   file: ProjectFileContent | null
+  savedTextSize?: number | null
   loading: boolean
   error: string | null
   text: string
@@ -25,7 +27,8 @@ interface FileViewerProps {
   mode: FileViewMode
   revealLocation?: FileRevealLocation | null
   onModeChange: (mode: FileViewMode) => void
-  onChange: (value: string) => void
+  onChange: (draft: EditorDraft) => void
+  onConfirm?: () => void
   onOpenFile: (path: string) => void
   canGoBack: boolean
   canGoForward: boolean
@@ -38,6 +41,7 @@ export function FileViewer({
   selectedPath,
   conflicted,
   file,
+  savedTextSize,
   loading,
   error,
   text,
@@ -47,6 +51,7 @@ export function FileViewer({
   revealLocation = null,
   onModeChange,
   onChange,
+  onConfirm,
   onOpenFile,
   canGoBack,
   canGoForward,
@@ -66,7 +71,6 @@ export function FileViewer({
   }
 
   const currentPath = file?.path ?? selectedPath
-  const canPreview = file?.kind === "text" && (isMarkdown(file.path) || isSvg(file.path) || isHtml(file.path))
 
   async function copyPath() {
     const absolutePath = `${repo.replace(/\/+$/, "")}/${currentPath}`
@@ -125,6 +129,9 @@ export function FileViewer({
             合并冲突
           </Badge>
         )}
+        {file?.kind === "text" && file.size > LARGE_FILE_SIZE && (
+          <Badge variant="secondary" title="已关闭语法高亮、代码折叠和缩略图">大文件模式</Badge>
+        )}
         {dirty && (
           <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
             <span className="size-1.5 rounded-full bg-warning" />
@@ -132,8 +139,8 @@ export function FileViewer({
           </span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {file && <span className="text-xs tabular-nums text-muted-foreground @max-[480px]/viewer:hidden">{formatFileSize(file.size)}</span>}
-          {canPreview && (
+          {file && <span className="text-xs tabular-nums text-muted-foreground @max-[480px]/viewer:hidden">{formatFileSize(savedTextSize ?? file.size)}</span>}
+          {file && hasPreview(file) && (
             <Tabs
               value={mode}
               onValueChange={(value) => onModeChange(value as FileViewMode)}
@@ -160,7 +167,7 @@ export function FileViewer({
         </div>
       </div>
       <div className="min-h-0 flex-1">
-        {!file ? (
+        {!file || (loading && file.kind === "confirm" && mode === "code") ? (
           loading ? (
             <div className="space-y-3 p-4">
               {Array.from({ length: 12 }, (_, index) => (
@@ -180,6 +187,8 @@ export function FileViewer({
             mode={mode}
             revealLocation={revealLocation}
             onChange={onChange}
+            dirty={dirty}
+            onConfirm={onConfirm}
             onOpenFile={onOpenFile}
             onToggleMode={() => onModeChange(mode === "preview" ? "code" : "preview")}
           />

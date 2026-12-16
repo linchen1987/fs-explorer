@@ -36,8 +36,8 @@ function listProjectDirectory(repo: string, parent: string, limit: number): Prom
 
 
 export type PreviewRequest =
-  | { action: "open"; repo: string; path: string; text: string }
-  | { action: "update"; text: string }
+  | { action: "open"; repo: string; path: string; text: string | null }
+  | { action: "update"; text: string | null }
   | { action: "layout"; bounds: { x: number; y: number; width: number; height: number; viewport: number } | null }
   | { action: "close" | "home" | "reload" | "back" | "forward" }
 
@@ -82,10 +82,12 @@ export const ipc = {
     invoke<ProjectPathSize>("get_project_path_size", { repo, path }),
   getProjectPathMtime: (repo: string, path: string) =>
     invoke<ProjectPathMtime>("get_project_path_mtime", { repo, path }),
-  readProjectFile: (repo: string, path: string) =>
-    invoke<ProjectFileContent>("read_project_file", { repo, path }),
+  readProjectFile: (repo: string, path: string, confirmed = false) =>
+    invoke<ProjectFileContent>("read_project_file", { repo, path, confirmed }),
+  readProjectTextPage: (repo: string, path: string, page: number) =>
+    invoke<{ text: string; pageCount: number }>("read_project_text_page", { repo, path, page }),
   saveProjectFile: (repo: string, path: string, content: string) =>
-    invoke<void>("save_project_file", { repo, path, content }),
+    invoke<number>("save_project_file", { repo, path, content }),
   deleteProjectPath: (repo: string, path: string) =>
     invoke<void>("delete_project_path", { repo, path }),
   copyFilesToClipboard: (repo: string, paths: string[]) =>

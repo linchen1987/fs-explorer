@@ -219,13 +219,38 @@ pub async fn get_project_path_mtime(
 pub async fn read_project_file(
     repo: String,
     path: String,
+    confirmed: Option<bool>,
 ) -> Result<crate::files::FileContent, String> {
-    crate::files::read_file(&repo, &path)
+    tauri::async_runtime::spawn_blocking(move || {
+        if confirmed.unwrap_or(false) {
+            crate::files::read_confirmed_file(&repo, &path)
+        } else {
+            crate::files::read_file(&repo, &path)
+        }
+    })
+    .await
+    .map_err(|e| format!("读取文件任务失败: {e}"))?
 }
 
 #[tauri::command]
-pub async fn save_project_file(repo: String, path: String, content: String) -> Result<(), String> {
-    crate::files::save_file(&repo, &path, &content)
+pub async fn read_project_text_page(
+    repo: String,
+    path: String,
+    page: u64,
+) -> Result<crate::files::TextPage, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::files::read_text_page(&repo, &path, page))
+        .await
+        .map_err(|e| format!("读取分页任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn save_project_file(repo: String, path: String, content: String) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::files::save_file(&repo, &path, &content)?;
+        Ok(content.len())
+    })
+    .await
+    .map_err(|e| format!("保存文件任务失败: {e}"))?
 }
 
 #[tauri::command]

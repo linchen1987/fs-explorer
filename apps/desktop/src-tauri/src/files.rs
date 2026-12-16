@@ -3,9 +3,12 @@
 use base64::{Engine as _, engine::general_purpose};
 use serde::Serialize;
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
-const TEXT_LIMIT: u64 = 2 * 1024 * 1024;
+const CONFIRM_LIMIT: u64 = 50 * 1024 * 1024;
+const TEXT_LIMIT: u64 = 100 * 1024 * 1024;
+const PAGE_SIZE: u64 = 256 * 1024;
 const MEDIA_LIMIT: u64 = 32 * 1024 * 1024;
 
 #[derive(Serialize, Clone, Debug)]
@@ -313,69 +316,140 @@ fn display_parent(parent: &str) -> &str {
 }
 
 pub fn read_file(repo: &str, path: &str) -> Result<FileContent, String> {
+    read_file_with_limit(repo, path, CONFIRM_LIMIT)
+}
+
+pub fn read_confirmed_file(repo: &str, path: &str) -> Result<FileContent, String> {
+    read_file_with_limit(repo, path, TEXT_LIMIT)
+}
+
+fn read_file_with_limit(repo: &str, path: &str, text_limit: u64) -> Result<FileContent, String> {
     let full_path = resolve_file(repo, path)?;
-    let metadata = fs::metadata(&full_path).map_err(|e| format!("无法读取文件信息 {path}: {e}"))?;
-
-    if let Some((kind, mime)) = media_type(path) {
-        if metadata.len() > MEDIA_LIMIT {
+    let file = fs::File::open(&full_path).map_err(|e| format!("读取文件失败 {path}: {e}"))?;
+    let size = file
+        .metadata()
+        .map_err(|e| format!("无法读取文件信息 {path}: {e}"))?
+        .len();
+    let mut content = FileContent {
+        path: path.to_string(),
+        size,
+        kind: "binary".into(),
+        text: None,
+        data: None,
+        mime: None,
+    };
+    let media = media_type(path);
+    let limit = if media.is_some() {
+        MEDIA_LIMIT
+    } else {
+        text_limit
+    };
+    if size > limit {
+        if media.is_some() {
             return Err(format!("媒体文件超过 32 MiB 上限，无法读取: {path}"));
         }
-        let bytes = fs::read(&full_path).map_err(|e| format!("读取文件失败 {path}: {e}"))?;
-        let size = bytes.len() as u64;
-        if size > MEDIA_LIMIT {
-            return Err(format!("媒体文件超过 32 MiB 上限，无法读取: {path}"));
-        }
-        return Ok(FileContent {
-            path: path.to_string(),
-            size,
-            kind: kind.to_string(),
-            text: None,
-            data: Some(general_purpose::STANDARD.encode(bytes)),
-            mime: Some(mime.to_string()),
-        });
-    }
-
-    if metadata.len() > TEXT_LIMIT {
-        return Err(format!("非媒体文件超过 2 MiB 上限，无法读取: {path}"));
-    }
-    let bytes = fs::read(&full_path).map_err(|e| format!("读取文件失败 {path}: {e}"))?;
-    let size = bytes.len() as u64;
-    match std::str::from_utf8(&bytes) {
-        Ok(text) if !text.contains('\0') => {
-            if size > TEXT_LIMIT {
-                return Err(format!("文本文件超过 2 MiB 上限，无法读取: {path}"));
+        // 仅检查首段。确认前、分页查看时及原生 HTML 预览都不传输全文。
+        if read_page(&file, size, 0)?.is_some() {
+            content.kind = if size > TEXT_LIMIT {
+                "paged"
+            } else {
+                "confirm"
             }
-            Ok(FileContent {
-                path: path.to_string(),
-                size,
-                kind: "text".to_string(),
-                text: Some(text.to_string()),
-                data: None,
-                mime: None,
-            })
+            .into();
         }
-        _ => Ok(FileContent {
-            path: path.to_string(),
-            size,
-            kind: "binary".to_string(),
-            text: None,
-            data: None,
-            mime: None,
-        }),
+        return Ok(content);
     }
+
+    let mut bytes = Vec::with_capacity(size as usize + 1);
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("读取文件失败 {path}: {e}"))?;
+    content.size = bytes.len() as u64;
+    if content.size > limit {
+        return Err(format!("文件大小已变化，超过读取上限，请刷新: {path}"));
+    }
+    if let Some((kind, mime)) = media {
+        content.kind = kind.into();
+        content.mime = Some(mime.into());
+        content.data = Some(general_purpose::STANDARD.encode(bytes));
+    } else if let Ok(text) = String::from_utf8(bytes)
+        && !text.contains('\0')
+    {
+        content.kind = "text".into();
+        content.text = Some(text);
+    }
+    Ok(content)
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TextPage {
+    text: String,
+    page_count: u64,
+}
+
+pub fn read_text_page(repo: &str, path: &str, page: u64) -> Result<TextPage, String> {
+    let file = fs::File::open(resolve_file(repo, path)?)
+        .map_err(|e| format!("读取文件失败 {path}: {e}"))?;
+    let size = file
+        .metadata()
+        .map_err(|e| format!("无法读取文件信息 {path}: {e}"))?
+        .len();
+    let text = read_page(&file, size, page)?
+        .ok_or_else(|| "此页含有二进制数据或非 UTF-8 文本，无法显示。".to_string())?;
+    Ok(TextPage {
+        text,
+        page_count: size.div_ceil(PAGE_SIZE),
+    })
+}
+
+fn read_page(mut file: &fs::File, size: u64, page: u64) -> Result<Option<String>, String> {
+    if page >= size.div_ceil(PAGE_SIZE) {
+        return Err("页码超出文件范围，请刷新文件。".into());
+    }
+    let offset = page * PAGE_SIZE;
+    // 跨页的 UTF-8 字符归前一页。额外读取最多三个延续字节，不丢失或重复字符。
+    let mut bytes = vec![0; (size - offset).min(PAGE_SIZE + 3) as usize];
+    file.seek(SeekFrom::Start(offset))
+        .and_then(|_| file.read_exact(&mut bytes))
+        .map_err(|e| format!("读取分页失败: {e}"))?;
+    let continuation = |byte: &u8| byte & 0xc0 == 0x80;
+    let mut end = bytes.len().min(PAGE_SIZE as usize);
+    while bytes.get(end).is_some_and(continuation) {
+        end += 1;
+    }
+    let mut start = 0;
+    if page != 0 {
+        while start < 3 && bytes.get(start).is_some_and(continuation) {
+            start += 1;
+        }
+    }
+    Ok(std::str::from_utf8(&bytes[start..end])
+        .ok()
+        .filter(|text| !text.contains('\0'))
+        .map(str::to_owned))
 }
 
 /// 保存已存在的 UTF-8 文本文件；`fs::write` 不会更改现有文件权限。
 pub fn save_file(repo: &str, path: &str, content: &str) -> Result<(), String> {
-    if content.as_bytes().len() as u64 > TEXT_LIMIT {
-        return Err(format!("文本内容超过 2 MiB 上限，无法保存: {path}"));
+    if content.len() as u64 > TEXT_LIMIT {
+        return Err(format!("文本内容超过 100 MiB 上限，无法保存: {path}"));
     }
-    let current = read_file(repo, path)?;
-    if current.kind != "text" || current.text.is_none() {
-        return Err(format!("只能保存 UTF-8 文本文件: {path}"));
+    let file = fs::File::open(resolve_file(repo, path)?)
+        .map_err(|e| format!("读取文件失败 {path}: {e}"))?;
+    let size = file
+        .metadata()
+        .map_err(|e| format!("无法读取文件信息 {path}: {e}"))?
+        .len();
+    if size > TEXT_LIMIT || media_type(path).is_some() || content.contains('\0') {
+        return Err(format!("只能保存 100 MiB 以内的 UTF-8 文本文件: {path}"));
     }
-
-    // 写入前重新解析，确保最终写入路径仍位于仓库内且为普通文件。
+    // 逐段校验原文件，避免保存大文件时再分配一份完整副本。
+    for page in 0..size.div_ceil(PAGE_SIZE) {
+        if read_page(&file, size, page)?.is_none() {
+            return Err(format!("只能保存 UTF-8 文本文件: {path}"));
+        }
+    }
     let full_path = resolve_file(repo, path)?;
     fs::write(&full_path, content).map_err(|e| format!("保存文件失败 {path}: {e}"))
 }
@@ -1067,31 +1141,87 @@ mod tests {
     }
 
     #[test]
-    fn rejects_oversized_text_and_media() {
+    fn reads_and_saves_multi_megabyte_reports() {
         let dir = temp_repo();
         let repo = dir.path().to_str().unwrap();
-        fs::write(
-            dir.path().join("large.txt"),
-            vec![b'a'; TEXT_LIMIT as usize + 1],
-        )
-        .unwrap();
-        let error = read_file(repo, "large.txt").unwrap_err();
-        assert!(error.contains("2 MiB"), "actual: {error}");
-        assert!(save_file(repo, "large.txt", "small").is_err());
+        let path = dir.path().join("report.html");
+        let mut report = format!("<html>{}</html>", "x".repeat(5 * 1024 * 1024));
+        fs::write(&path, &report).unwrap();
+        assert_eq!(
+            read_file(repo, "report.html").unwrap().text.as_ref(),
+            Some(&report)
+        );
+        report.push_str("<!--改动-->");
+        save_file(repo, "report.html", &report).unwrap();
+        assert!(fs::read_to_string(path).unwrap() == report);
+    }
 
+    #[test]
+    fn confirms_large_text_and_never_edits_paged_files() {
+        let dir = temp_repo();
+        let repo = dir.path().to_str().unwrap();
+        let path = dir.path().join("large.txt");
+        let mut file = fs::File::create(&path).unwrap();
+        use std::io::Write;
+        let block = vec![b'a'; 1024 * 1024];
+        for _ in 0..50 {
+            file.write_all(&block).unwrap();
+        }
+        assert_eq!(read_file(repo, "large.txt").unwrap().kind, "text");
+        file.write_all(b"!").unwrap();
+        let pending = read_file(repo, "large.txt").unwrap();
+        assert_eq!(pending.kind, "confirm");
+        assert!(pending.text.is_none());
+        assert_eq!(
+            read_confirmed_file(repo, "large.txt")
+                .unwrap()
+                .text
+                .unwrap()
+                .len() as u64,
+            CONFIRM_LIMIT + 1
+        );
+        file.set_len(TEXT_LIMIT).unwrap();
+        assert_eq!(read_file(repo, "large.txt").unwrap().kind, "confirm");
+        file.set_len(TEXT_LIMIT + 1).unwrap();
+        let paged = read_confirmed_file(repo, "large.txt").unwrap();
+        assert_eq!(paged.kind, "paged");
+        assert!(paged.text.is_none());
+        assert!(save_file(repo, "large.txt", "small").is_err());
+        assert_eq!(fs::metadata(path).unwrap().len(), TEXT_LIMIT + 1);
+    }
+
+    #[test]
+    fn pages_preserve_multibyte_characters_and_reject_binary_data() {
+        let dir = temp_repo();
+        let repo = dir.path().to_str().unwrap();
+        let path = dir.path().join("data.txt");
+        for split in 1..=3 {
+            let content = format!("{}🌍中文", "x".repeat(PAGE_SIZE as usize - split));
+            fs::write(&path, &content).unwrap();
+            let first = read_text_page(repo, "data.txt", 0).unwrap();
+            let second = read_text_page(repo, "data.txt", 1).unwrap();
+            assert_eq!(first.page_count, 2);
+            assert!(first.text.ends_with('🌍'));
+            assert!(first.text + &second.text == content);
+        }
+        assert!(read_text_page(repo, "data.txt", u64::MAX).is_err());
+        assert!(read_text_page(repo, "../data.txt", 0).is_err());
+        fs::write(path, [0xff, 0]).unwrap();
+        assert!(read_text_page(repo, "data.txt", 0).is_err());
+    }
+
+    #[test]
+    fn rejects_oversized_saves_and_media() {
+        let dir = temp_repo();
+        let repo = dir.path().to_str().unwrap();
         let media = fs::File::create(dir.path().join("large.mp4")).unwrap();
         media.set_len(MEDIA_LIMIT + 1).unwrap();
         let error = read_file(repo, "large.mp4").unwrap_err();
         assert!(error.contains("32 MiB"), "actual: {error}");
-
-        let binary = fs::File::create(dir.path().join("large.bin")).unwrap();
-        binary.set_len(TEXT_LIMIT + 1).unwrap();
-        assert!(read_file(repo, "large.bin").is_err());
-
         fs::write(dir.path().join("small.txt"), "unchanged").unwrap();
         let oversized = "x".repeat(TEXT_LIMIT as usize + 1);
         let error = save_file(repo, "small.txt", &oversized).unwrap_err();
-        assert!(error.contains("2 MiB"), "actual: {error}");
+        assert!(error.contains("100 MiB"), "actual: {error}");
         assert_eq!(
             fs::read_to_string(dir.path().join("small.txt")).unwrap(),
             "unchanged"

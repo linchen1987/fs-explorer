@@ -7,13 +7,13 @@ pub enum Action {
     Open {
         repo: String,
         path: String,
-        text: String,
+        text: Option<String>,
     },
     Layout {
         bounds: Option<Bounds>,
     },
     Update {
-        text: String,
+        text: Option<String>,
     },
     Close,
     Home,

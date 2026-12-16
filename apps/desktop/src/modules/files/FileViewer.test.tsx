@@ -74,4 +74,22 @@ describe("FileViewer editing model", () => {
     expect(html).toContain("预览")
     expect(html).toContain("正在加载编辑器")
   })
+
+  it("5 MiB 报告可直接编辑，超过 20 MiB 提示大文件模式", () => {
+    const report = { ...file, path: "report.html", size: 5_605_480 }
+    const html = renderViewer({ file: report, selectedPath: report.path, mode: "code" })
+    expect(html).toContain("正在加载编辑器")
+    expect(html).toContain("预览")
+    expect(html).not.toContain("大文件模式")
+    const large = renderViewer({ file: { ...report, size: 20 * 1024 * 1024 + 1 }, mode: "code" })
+    expect(large).toContain("大文件模式")
+    expect(large).toContain("正在加载编辑器")
+  })
+
+  it("未确认前不加载大文件编辑器", () => {
+    const report = { ...file, path: "report.txt", kind: "confirm" as const, size: 60 * 1024 * 1024, text: null }
+    const html = renderViewer({ file: report, selectedPath: report.path, text: "", mode: "code", onConfirm: () => {} })
+    expect(html).toContain("确认打开")
+    expect(html).not.toContain("正在加载编辑器")
+  })
 })

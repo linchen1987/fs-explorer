@@ -1,10 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react"
 import type { ProjectFileContent } from "@fs-explorer/core"
-import { FileWarning } from "lucide-react"
+import { Eye, FileWarning } from "lucide-react"
 import { CenterHint } from "@/components/CenterHint"
+import { Button } from "@/components/ui/button"
 import type { FileRevealLocation } from "./file-location"
 import { HtmlPreview } from "./HtmlPreview"
 import { StaticPreview } from "./StaticPreview"
+import type { EditorDraft } from "./CodeEditor"
+import { PagedText } from "./PagedText"
 import { formatFileSize } from "./file-size"
 
 const CodeEditor = lazy(() =>
@@ -27,6 +30,15 @@ export function isSvg(path: string) {
 export function isHtml(path: string) {
   const lowerPath = path.toLocaleLowerCase()
   return lowerPath.endsWith(".html") || lowerPath.endsWith(".htm")
+}
+
+export const LARGE_FILE_SIZE = 20 * 1024 * 1024
+
+export function hasPreview(file: ProjectFileContent) {
+  if (file.kind === "confirm" || file.kind === "paged") {
+    return isHtml(file.path) && typeof navigator !== "undefined" && /Mac/.test(navigator.platform)
+  }
+  return file.kind === "text" && (isMarkdown(file.path) || isSvg(file.path) || isHtml(file.path))
 }
 
 function EditorLoading() {
@@ -57,7 +69,9 @@ interface TextFileContentProps {
   readOnly: boolean
   mode: FileViewMode
   revealLocation?: FileRevealLocation | null
-  onChange?: (value: string) => void
+  onChange?: (draft: EditorDraft) => void
+  onConfirm?: () => void
+  dirty?: boolean
   onOpenFile: (path: string) => void
   onToggleMode?: () => void
 }
@@ -70,13 +84,18 @@ function TextFileContent({
   mode,
   revealLocation,
   onChange,
+  onConfirm,
+  dirty,
   onOpenFile,
   onToggleMode,
 }: TextFileContentProps) {
   const markdown = isMarkdown(file.path)
   const svg = isSvg(file.path)
-  const html = !readOnly && isHtml(file.path)
-  const showPreview = mode === "preview" && (markdown || svg || html)
+  const html = !readOnly && isHtml(file.path) && hasPreview(file)
+  const large = file.size > LARGE_FILE_SIZE
+  const native = typeof navigator !== "undefined" && /Mac/.test(navigator.platform)
+  const showPreview = mode === "preview" && (html || (file.kind === "text" && (markdown || svg)))
+  const htmlSource = file.kind !== "text" || (native && dirty === false) ? null : text
   const [keepEditorMounted, setKeepEditorMounted] = useState(!showPreview)
 
   // 进入预览时不加载 Monaco；进入过一次源码后保留撤销栈和视图状态。
@@ -84,15 +103,29 @@ function TextFileContent({
     if (!showPreview) setKeepEditorMounted(true)
   }, [showPreview])
 
-  const mountEditor = keepEditorMounted || !showPreview
+  const mountEditor = file.kind === "text" && (keepEditorMounted || !showPreview)
   return (
     <div className="h-full min-h-0">
+      {file.kind === "confirm" && !showPreview && (
+        <CenterHint
+          title={`文件较大（${formatFileSize(file.size)}）`}
+          desc={readOnly ? "可在「文件」模块中确认打开。" : "加载全文会占用较多内存。大文件模式会关闭语法高亮、折叠和缩略图。"}
+        >
+          <div className="flex items-center gap-2">
+            {html && <Button size="sm" variant="outline" onClick={onToggleMode}><Eye />预览 HTML</Button>}
+            {onConfirm && <Button size="sm" onClick={onConfirm}>确认打开</Button>}
+          </div>
+        </CenterHint>
+      )}
+      {file.kind === "paged" && !showPreview && <PagedText repo={repo} path={file.path} />}
       {mountEditor && (
         <div className={showPreview ? "hidden" : "h-full min-h-0"}>
           <Suspense fallback={<EditorLoading />}>
             <CodeEditor
               path={file.path}
-              value={text}
+              source={file}
+              large={large}
+              value={file.text ?? ""}
               readOnly={readOnly}
               revealLocation={revealLocation}
               onChange={onChange}
@@ -107,9 +140,13 @@ function TextFileContent({
       )}
       {showPreview && svg && <SvgPreview text={text} />}
       {html && (
-        typeof navigator !== "undefined" && /Mac/.test(navigator.platform)
-          ? <HtmlPreview repo={repo} path={file.path} text={text} visible={showPreview} onToggleMode={onToggleMode} />
-          : showPreview && <StaticPreview repo={repo} path={file.path} text={text} onToggleMode={onToggleMode} />
+        native
+          ? <HtmlPreview repo={repo} path={file.path} text={htmlSource} visible={showPreview} onToggleMode={onToggleMode} />
+          : showPreview && htmlSource !== null && (
+            file.size > 32 * 1024 * 1024
+              ? <CenterHint title="HTML 静态预览上限为 32 MiB" />
+              : <StaticPreview repo={repo} path={file.path} text={htmlSource} onToggleMode={onToggleMode} />
+          )
       )}
     </div>
   )
@@ -122,7 +159,9 @@ interface FileContentViewProps {
   readOnly?: boolean
   mode: FileViewMode
   revealLocation?: FileRevealLocation | null
-  onChange?: (value: string) => void
+  onChange?: (draft: EditorDraft) => void
+  onConfirm?: () => void
+  dirty?: boolean
   onOpenFile?: (path: string) => void
   onToggleMode?: () => void
 }
@@ -135,6 +174,8 @@ export function FileContentView({
   mode,
   revealLocation = null,
   onChange,
+  onConfirm,
+  dirty,
   onOpenFile = () => {},
   onToggleMode,
 }: FileContentViewProps) {
@@ -165,7 +206,7 @@ export function FileContentView({
     )
   }
 
-  if (file.kind !== "text") {
+  if (file.kind !== "text" && file.kind !== "confirm" && file.kind !== "paged") {
     return (
       <CenterHint
         icon={FileWarning}
@@ -177,7 +218,7 @@ export function FileContentView({
 
   return (
     <TextFileContent
-      key={`${repo}:${file.path}`}
+      key={`${repo}:${file.path}:${file.kind}`}
       repo={repo}
       file={file}
       text={text}
@@ -185,6 +226,8 @@ export function FileContentView({
       mode={mode}
       revealLocation={revealLocation}
       onChange={onChange}
+      dirty={dirty}
+      onConfirm={onConfirm}
       onOpenFile={onOpenFile}
       onToggleMode={onToggleMode}
     />

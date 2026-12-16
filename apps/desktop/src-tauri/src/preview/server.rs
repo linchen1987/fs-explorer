@@ -33,7 +33,7 @@ type Body = UnsyncBoxBody<Bytes, io::Error>;
 pub struct Server {
     pub url: String,
     pub password: String,
-    draft: Arc<RwLock<Bytes>>,
+    draft: Arc<RwLock<Option<Bytes>>>,
     task: JoinHandle<()>,
 }
 
@@ -42,11 +42,11 @@ struct Site {
     authorization: String,
     root: PathBuf,
     entry: String,
-    draft: Arc<RwLock<Bytes>>,
+    draft: Arc<RwLock<Option<Bytes>>>,
 }
 
 impl Server {
-    pub async fn start(repo: &str, path: &str, text: String) -> Result<Self, String> {
+    pub async fn start(repo: &str, path: &str, text: Option<String>) -> Result<Self, String> {
         let file = crate::files::resolve_file(repo, path)?;
         if file != crate::files::repo_root(repo)?.join(path)
             || !matches!(mime(path), Some("text/html; charset=utf-8"))
@@ -70,7 +70,7 @@ impl Server {
         getrandom::fill(&mut key).map_err(|e| e.to_string())?;
         let password = STANDARD.encode(key);
         let authorization = format!("Basic {}", STANDARD.encode(format!("preview:{password}")));
-        let draft = Arc::new(RwLock::new(Bytes::from(text)));
+        let draft = Arc::new(RwLock::new(text.map(Bytes::from)));
         let site = Arc::new(Site {
             root,
             entry,
@@ -106,8 +106,8 @@ impl Server {
         })
     }
 
-    pub fn update(&self, text: String) {
-        *self.draft.write().unwrap() = Bytes::from(text);
+    pub fn update(&self, text: Option<String>) {
+        *self.draft.write().unwrap() = text.map(Bytes::from);
     }
 }
 
@@ -230,8 +230,9 @@ impl Site {
                 "Permissions-Policy",
                 "geolocation=(), camera=(), microphone=(), display-capture=()",
             );
-        if name == self.entry {
-            let draft = self.draft.read().unwrap().clone();
+        if name == self.entry
+            && let Some(draft) = self.draft.read().unwrap().clone()
+        {
             return response
                 .header(header::CONTENT_TYPE, mime(&name).unwrap())
                 .header(header::CONTENT_LENGTH, draft.len())
@@ -333,7 +334,9 @@ mod tests {
             authorization: "Basic test".into(),
             root: fs::canonicalize(dir).unwrap(),
             entry: "index.html".into(),
-            draft: Arc::new(RwLock::new(Bytes::from_static(b"<script>hello()</script>"))),
+            draft: Arc::new(RwLock::new(Some(Bytes::from_static(
+                b"<script>hello()</script>",
+            )))),
         }
     }
 
@@ -344,6 +347,41 @@ mod tests {
             .header(header::AUTHORIZATION, "Basic test")
             .body(())
             .unwrap()
+    }
+
+    #[test]
+    fn streams_large_html_entry_from_disk_without_a_draft() {
+        tauri::async_runtime::block_on(async {
+            let temp = tempfile::tempdir().unwrap();
+            let mut site = fixture(temp.path());
+            site.entry = "report.html".into();
+            *site.draft.write().unwrap() = None;
+            let path = site.root.join(&site.entry);
+            let report = format!(
+                "<h1>报告</h1><!--{}--><p>结束</p>",
+                "x".repeat(3 * 1024 * 1024)
+            );
+            fs::write(&path, &report).unwrap();
+            let response = site.serve(request("/report.html")).await;
+            assert_eq!(response.status(), 200);
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "text/html; charset=utf-8"
+            );
+            assert_eq!(
+                response.headers()[header::CONTENT_LENGTH],
+                report.len().to_string()
+            );
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            assert!(bytes.as_ref() == report.as_bytes());
+
+            fs::write(path, "updated").unwrap();
+            let response = site.serve(request("/report.html")).await;
+            assert_eq!(
+                response.into_body().collect().await.unwrap().to_bytes(),
+                "updated"
+            );
+        });
     }
 
     #[test]

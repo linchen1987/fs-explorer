@@ -1,19 +1,31 @@
 import { useEffect, useRef } from "react"
+import type { ProjectFileContent } from "@fs-explorer/core"
 import { useTheme } from "next-themes"
 import type { FileRevealLocation } from "./file-location"
 import { languageForPath, monaco, monacoTheme } from "./monaco"
 
+/** 仅在预览或保存时取出全文。撤销时 Monaco 会恢复对应的版本号。 */
+export interface EditorDraft {
+  version: number
+  read: () => string
+}
+
 interface CodeEditorProps {
+  /** 仅重新从磁盘载入时变化，切换预览、保存和输入不替换此对象。 */
+  source?: ProjectFileContent
+  large?: boolean
   path: string
   value: string
   readOnly?: boolean
   revealLocation?: FileRevealLocation | null
-  onChange?: (value: string) => void
+  onChange?: (draft: EditorDraft) => void
 }
 
 /** VS Code 编辑器内核的薄 React 封装；实例只持有当前文件的 model。 */
 export function CodeEditor({
   path,
+  source,
+  large = false,
   value,
   readOnly = false,
   revealLocation = null,
@@ -22,7 +34,9 @@ export function CodeEditor({
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const onChangeRef = useRef(onChange)
+  const initialVersion = useRef(0)
   const applyingValueRef = useRef(false)
+  const loadedValue = useRef<string | null>(value)
   const { resolvedTheme } = useTheme()
   const dark = resolvedTheme === "dark"
   onChangeRef.current = onChange
@@ -31,7 +45,13 @@ export function CodeEditor({
     if (!hostRef.current) return
     const editor = monaco.editor.create(hostRef.current, {
       value,
-      language: languageForPath(path),
+      language: large ? "plaintext" : languageForPath(path),
+      largeFileOptimizations: true,
+      folding: !large,
+      links: !large,
+      wordBasedSuggestions: large ? "off" : "currentDocument",
+      wordWrap: "off",
+      wordWrapOverride1: "off",
       theme: monacoTheme(dark),
       readOnly,
       domReadOnly: readOnly,
@@ -48,14 +68,22 @@ export function CodeEditor({
       padding: { top: 16, bottom: 16 },
       scrollBeyondLastLine: false,
       smoothScrolling: true,
-      minimap: { enabled: true },
-      bracketPairColorization: { enabled: true },
-      guides: { bracketPairs: "active" },
+      minimap: { enabled: !large },
+      bracketPairColorization: { enabled: !large },
+      guides: { bracketPairs: large ? false : "active" },
     })
     editorRef.current = editor
     const model = editor.getModel()
+    initialVersion.current = model?.getAlternativeVersionId() ?? 0
+    loadedValue.current = value
     const changeSubscription = editor.onDidChangeModelContent(() => {
-      if (!applyingValueRef.current && model) onChangeRef.current?.(model.getValue())
+      if (!model || applyingValueRef.current) return
+      loadedValue.current = null
+      const version = model.getAlternativeVersionId()
+      onChangeRef.current?.({
+        version: version === initialVersion.current ? 0 : version,
+        read: () => model.getValue(undefined, true),
+      })
     })
 
     return () => {
@@ -66,7 +94,7 @@ export function CodeEditor({
     }
     // value、主题和只读能力由下方 Effect 增量同步，避免重建导致撤销栈丢失。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path])
+  }, [path, large])
 
   useEffect(() => {
     editorRef.current?.updateOptions({
@@ -82,14 +110,16 @@ export function CodeEditor({
 
   useEffect(() => {
     const model = editorRef.current?.getModel()
-    if (!model || model.getValue() === value) return
+    if (!model || loadedValue.current === value) return
     applyingValueRef.current = true
     try {
       model.setValue(value)
+      loadedValue.current = value
+      initialVersion.current = model.getAlternativeVersionId()
     } finally {
       applyingValueRef.current = false
     }
-  }, [value])
+  }, [value, source])
 
   useEffect(() => {
     const editor = editorRef.current

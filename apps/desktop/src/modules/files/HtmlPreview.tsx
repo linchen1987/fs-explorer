@@ -9,7 +9,7 @@ import { ipc, type PreviewRequest } from "@/lib/ipc"
 interface HtmlPreviewProps {
   repo: string
   path: string
-  text: string
+  text: string | null
   visible: boolean
   onToggleMode?: () => void
 }

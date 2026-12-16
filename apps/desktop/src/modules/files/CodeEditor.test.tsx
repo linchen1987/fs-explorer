@@ -8,6 +8,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const mocks = vi.hoisted(() => {
   const model = {
+    getAlternativeVersionId: vi.fn(() => 1),
     getValue: vi.fn(() => "first\nsecond match\n"),
     setValue: vi.fn(),
     dispose: vi.fn(),
@@ -16,7 +17,7 @@ const mocks = vi.hoisted(() => {
   }
   const editor = {
     getModel: vi.fn(() => model),
-    onDidChangeModelContent: vi.fn(() => ({ dispose: vi.fn() })),
+    onDidChangeModelContent: vi.fn((_listener: () => void) => ({ dispose: vi.fn() })),
     updateOptions: vi.fn(),
     setSelection: vi.fn(),
     revealRangeInCenter: vi.fn(),
@@ -95,5 +96,24 @@ describe("CodeEditor 搜索结果定位", () => {
       endLineNumber: 1,
       endColumn: 6,
     })
+  })
+
+  it("大文件关闭高开销功能，输入和撤销不读取全文", async () => {
+    const change = vi.fn()
+    await act(async () => root.render(
+      <CodeEditor path="big.json" value="原文" large onChange={change} />,
+    ))
+    expect(mocks.create).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      language: "plaintext", minimap: { enabled: false }, folding: false, largeFileOptimizations: true,
+    }))
+    const notify = mocks.editor.onDidChangeModelContent.mock.calls.at(-1)![0]
+    mocks.model.getAlternativeVersionId.mockReturnValueOnce(2)
+    notify()
+    expect(change.mock.calls[0][0].version).toBe(2)
+    notify()
+    expect(change.mock.calls[1][0].version).toBe(0)
+    expect(mocks.model.getValue).not.toHaveBeenCalled()
+    change.mock.calls[1][0].read()
+    expect(mocks.model.getValue).toHaveBeenCalledOnce()
   })
 })

@@ -9,7 +9,7 @@ import { isPreviewToggleShortcut, prepareHtmlPreview, toggleMessage } from "./ht
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
-vi.mock("@/lib/ipc", () => ({ ipc: { readProjectFile: vi.fn(), htmlPreview: vi.fn() } }))
+vi.mock("@/lib/ipc", () => ({ ipc: { readProjectFile: vi.fn(), readProjectTextPage: vi.fn(), htmlPreview: vi.fn() } }))
 vi.mock("./CodeEditor", () => ({ CodeEditor: () => <div>编辑器</div> }))
 
 const file = {
@@ -35,6 +35,20 @@ afterEach(async () => {
 describe("HTML 静态预览", () => {
   beforeEach(() => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux")
+  })
+
+  it("大 HTML 的静态预览使用文件原文，仍过滤脚本", async () => {
+    const report = {
+      ...file, size: 5_605_480,
+      text: "<h1>报告</h1><script>runReport()</script>",
+    }
+    await act(async () => root.render(
+      <FileContentView repo="/repo" file={report} text={report.text} mode="preview" />,
+    ))
+    const source = container.querySelector("iframe")!.getAttribute("srcdoc")
+    expect(source).toContain("<h1>报告</h1>")
+    expect(source).not.toContain("runReport")
+    expect(container.textContent).not.toContain("编辑器")
   })
 
   it("沙箱禁止直接访问窗口时仍可预览草稿，仅响应当前 iframe 的快捷键消息", async () => {
@@ -127,6 +141,62 @@ describe("macOS 独立 HTML 预览", () => {
       <FileContentView repo="/repo" file={{ ...file, path }} text={text} mode={mode} onToggleMode={onToggleMode} />,
     ))
   }
+
+  it("大 HTML 只在点击预览后从磁盘打开，不传空草稿或加载编辑器", async () => {
+    const report = {
+      ...file, kind: "confirm" as const, path: ".tmp/artifacts/report.html", size: 60 * 1024 * 1024, text: null,
+    }
+    const show = (mode: "code" | "preview") => root.render(
+      <FileContentView repo="/repo" file={report} text="" mode={mode} onToggleMode={() => show("preview")} />,
+    )
+    await act(async () => show("code"))
+    expect(preview).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("大文件模式")
+    expect(container.textContent).not.toContain("编辑器")
+    await act(async () => container.querySelector("button")!.click())
+    expect(preview).toHaveBeenCalledWith(expect.any(String), {
+      action: "open", repo: "/repo", path: report.path, text: null,
+    })
+    expect(container.textContent).not.toContain("编辑器")
+    await act(async () => show("code"))
+    expect(container.textContent).not.toContain("编辑器")
+    expect(preview.mock.calls.some(([, req]) => req.action === "update")).toBe(false)
+  })
+
+  it("可编辑报告在磁盘内容和未保存的草稿之间切换", async () => {
+    const report = { ...file, size: 5_605_480 }
+    const show = (dirty: boolean) => act(async () => root.render(
+      <FileContentView repo="/repo" file={report} dirty={dirty} text={dirty ? "修改" : "原文"} mode="preview" />,
+    ))
+    await show(false)
+    const id = preview.mock.calls[0][0]
+    expect(preview).toHaveBeenCalledWith(id, { action: "open", repo: "/repo", path: report.path, text: null })
+    await show(true)
+    expect(preview).toHaveBeenCalledWith(id, { action: "update", text: "修改" })
+    await show(false)
+    expect(preview).toHaveBeenCalledWith(id, { action: "update", text: null })
+  })
+
+  it("超过 100 MiB 可按页查看源码，网页预览仍直接读取磁盘", async () => {
+    const report = { ...file, kind: "paged" as const, size: 101 * 1024 * 1024, text: null }
+    const read = vi.mocked(ipc.readProjectTextPage)
+    read.mockResolvedValueOnce({ text: "第一页", pageCount: 404 })
+      .mockResolvedValueOnce({ text: "第二页", pageCount: 404 })
+    const show = (mode: "code" | "preview") => act(async () => root.render(
+      <FileContentView repo="/repo" file={report} text="" mode={mode} />,
+    ))
+    await show("code")
+    expect(container.textContent).toContain("第一页")
+    expect(read).toHaveBeenCalledWith("/repo", report.path, 0)
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="下一页"]')!.click())
+    expect(container.textContent).toContain("第二页")
+    expect(read).toHaveBeenCalledWith("/repo", report.path, 1)
+    expect(container.textContent).not.toContain("编辑器")
+    await show("preview")
+    expect(preview).toHaveBeenCalledWith(expect.any(String), {
+      action: "open", repo: "/repo", path: report.path, text: null,
+    })
+  })
 
   it("按需启动，切回代码仅隐藏，重新预览时更新草稿，换文件结束会话", async () => {
     await render("code")
