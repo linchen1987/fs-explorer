@@ -86,7 +86,7 @@ function NumberKey({ number }: { number: number }) {
   return (
     <kbd
       aria-hidden="true"
-      className="pointer-events-none inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] bg-primary font-sans text-xs leading-none font-semibold text-primary-foreground tabular-nums shadow-xs ring-1 ring-primary/25"
+      className="pointer-events-none inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-current/25 bg-card/50 font-sans text-[11px] leading-none font-medium tabular-nums"
     >
       {number}
     </kbd>
