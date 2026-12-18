@@ -119,6 +119,24 @@ describe("CodeEditor 搜索结果定位", () => {
   })
 })
 
+it("切换自动换行只更新显示选项，保留编辑器和草稿", async () => {
+  const change = vi.fn()
+  const show = (wordWrap: boolean) => act(async () => root.render(
+    <CodeEditor path="notes.md" value="原文" wordWrap={wordWrap} onChange={change} />,
+  ))
+  await show(true)
+  expect(mocks.create).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ wordWrap: "on" }))
+  expect(mocks.create).not.toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ wordWrapOverride1: "off" }))
+  vi.clearAllMocks()
+  await show(false)
+  expect(mocks.editor.updateOptions).toHaveBeenLastCalledWith(expect.objectContaining({ wordWrap: "off" }))
+  await show(true)
+  expect(mocks.editor.updateOptions).toHaveBeenLastCalledWith(expect.objectContaining({ wordWrap: "on" }))
+  expect(mocks.create).not.toHaveBeenCalled()
+  expect(mocks.model.setValue).not.toHaveBeenCalled()
+  expect(change).not.toHaveBeenCalled()
+})
+
 it("重命名只更新语言，不重建模型或覆盖正在编辑的文本", async () => {
   const source = { path: "src/main.ts", size: 3, kind: "text" as const, text: "abc", data: null, mime: null }
   await act(async () => root.render(<CodeEditor path={source.path} source={source} value="abc" />))

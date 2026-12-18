@@ -14,6 +14,7 @@ interface CodeEditorProps {
   /** 仅重新从磁盘载入时变化，切换预览、保存和输入不替换此对象。 */
   source?: ProjectFileContent
   large?: boolean
+  wordWrap?: boolean
   path: string
   value: string
   readOnly?: boolean
@@ -26,6 +27,7 @@ export function CodeEditor({
   path,
   source,
   large = false,
+  wordWrap = false,
   value,
   readOnly = false,
   revealLocation = null,
@@ -51,8 +53,7 @@ export function CodeEditor({
       folding: !large,
       links: !large,
       wordBasedSuggestions: large ? "off" : "currentDocument",
-      wordWrap: "off",
-      wordWrapOverride1: "off",
+      wordWrap: wordWrap ? "on" : "off",
       theme: monacoTheme(dark),
       readOnly,
       domReadOnly: readOnly,
@@ -93,7 +94,7 @@ export function CodeEditor({
       editor.dispose()
       model?.dispose()
     }
-    // value、主题和只读能力由下方 Effect 增量同步，避免重建导致撤销栈丢失。
+    // 内容和显示选项由下方 Effect 增量同步，避免重建导致撤销栈丢失。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelPath, large])
 
@@ -106,11 +107,12 @@ export function CodeEditor({
 
   useEffect(() => {
     editorRef.current?.updateOptions({
+      wordWrap: wordWrap ? "on" : "off",
       readOnly,
       domReadOnly: readOnly,
       ariaLabel: readOnly ? "文件内容" : "编辑文件",
     })
-  }, [readOnly])
+  }, [readOnly, wordWrap])
 
   useEffect(() => {
     monaco.editor.setTheme(monacoTheme(dark))

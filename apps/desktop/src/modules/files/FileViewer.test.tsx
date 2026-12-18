@@ -42,10 +42,17 @@ describe("FileViewer editing model", () => {
     const html = renderViewer()
     expect(html).toContain("代码")
     expect(html).toContain("预览")
+    expect(html).not.toContain("自动换行")
     expect(html).not.toContain("正在加载编辑器")
     expect(html).not.toContain("保存</button>")
     expect(html).not.toContain("编辑</button>")
     expect(html).not.toContain("取消</button>")
+  })
+
+  it("大文件模式下的 Markdown 默认不折行，仍可手动开启", () => {
+    const html = renderViewer({ file: { ...file, size: 20 * 1024 * 1024 + 1 }, mode: "code" })
+    expect(html).toContain('aria-label="自动换行"')
+    expect(html).toContain('aria-pressed="false"')
   })
 
   it("普通文本直接提供编辑器，不显示保存按钮", () => {

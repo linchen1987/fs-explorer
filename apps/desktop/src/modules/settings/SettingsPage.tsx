@@ -260,6 +260,12 @@ const SHORTCUT_GROUPS: Array<{ title: string; entries: ShortcutEntry[] }> = [
         other: [["Ctrl", "Shift", "V"]],
       },
       {
+        action: "切换自动换行",
+        description: "在文件编辑器中切换长行的显示方式，不插入换行符。",
+        mac: [["⌥", "Z"]],
+        other: [["Alt", "Z"]],
+      },
+      {
         action: "复制所选文件",
         description: "文件树获得输入焦点时，复制文件本身而非文本。",
         mac: [["⌘", "C"]],

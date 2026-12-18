@@ -1,5 +1,6 @@
+import { useState } from "react"
 import type { ProjectFileContent } from "@fs-explorer/core"
-import { ArrowLeft, ArrowRight, Code2, Copy, Eye, FileCode2 } from "lucide-react"
+import { ArrowLeft, ArrowRight, Code2, Copy, Eye, FileCode2, WrapText } from "lucide-react"
 import { toast } from "sonner"
 import { errText } from "@/lib/async"
 import { RestoreSidebar } from "@/components/layout/SidebarSplit"
@@ -60,6 +61,7 @@ export function FileViewer({
   onBack,
   onForward,
 }: FileViewerProps) {
+  const [wrapOverride, setWrapOverride] = useState<boolean | null>(null)
   if (!selectedPath) {
     return (
       <CenterHint
@@ -73,6 +75,8 @@ export function FileViewer({
   }
 
   const currentPath = file?.path ?? selectedPath
+  const canWrap = file?.kind === "text" && mode === "code"
+  const wordWrap = wrapOverride ?? Boolean(file && file.size <= LARGE_FILE_SIZE && /\.(md|markdown)$/i.test(currentPath))
 
   async function copyPath() {
     const absolutePath = `${repo.replace(/\/+$/, "")}/${currentPath}`
@@ -85,7 +89,17 @@ export function FileViewer({
   }
 
   return (
-    <div className="@container/viewer flex h-full min-h-0 flex-col">
+    <div
+      className="@container/viewer flex h-full min-h-0 flex-col"
+      onKeyDownCapture={(event) => {
+        if (!canWrap || event.nativeEvent.isComposing || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+        // macOS 上 Option+Z 的 key 是 Ω，使用物理键码识别。
+        if (event.code !== "KeyZ" && event.key.toLowerCase() !== "z") return
+        event.preventDefault()
+        event.stopPropagation()
+        if (!event.repeat) setWrapOverride(!wordWrap)
+      }}
+    >
       <div className="flex h-12 shrink-0 items-center gap-2.5 border-b bg-card/20 px-4 @max-[480px]/viewer:gap-1 @max-[480px]/viewer:px-1.5">
         <div className="flex shrink-0 items-center gap-0.5">
           <Button
@@ -142,6 +156,20 @@ export function FileViewer({
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {file && <span className="text-xs tabular-nums text-muted-foreground @max-[480px]/viewer:hidden">{formatFileSize(savedTextSize ?? file.size)}</span>}
+          {canWrap && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="aria-pressed:bg-accent aria-pressed:text-foreground"
+              aria-label="自动换行"
+              aria-pressed={wordWrap}
+              aria-keyshortcuts="Alt+Z"
+              title={`${wordWrap ? "关闭" : "开启"}自动换行（⌥Z / Alt+Z）`}
+              onClick={() => setWrapOverride(!wordWrap)}
+            >
+              <WrapText />
+            </Button>
+          )}
           {file && hasPreview(file) && (
             <Tabs
               value={mode}
@@ -188,6 +216,7 @@ export function FileViewer({
             source={source}
             text={text}
             mode={mode}
+            wordWrap={wordWrap}
             revealLocation={revealLocation}
             onChange={onChange}
             dirty={dirty}

@@ -68,6 +68,7 @@ interface TextFileContentProps {
   source?: ProjectFileContent
   text: string
   readOnly: boolean
+  wordWrap?: boolean
   mode: FileViewMode
   revealLocation?: FileRevealLocation | null
   onChange?: (draft: EditorDraft) => void
@@ -83,6 +84,7 @@ function TextFileContent({
   source = file,
   text,
   readOnly,
+  wordWrap,
   mode,
   revealLocation,
   onChange,
@@ -127,6 +129,7 @@ function TextFileContent({
               path={file.path}
               source={source}
               large={large}
+              wordWrap={wordWrap}
               value={file.text ?? ""}
               readOnly={readOnly}
               revealLocation={revealLocation}
@@ -160,6 +163,7 @@ interface FileContentViewProps {
   source?: ProjectFileContent
   text: string
   readOnly?: boolean
+  wordWrap?: boolean
   mode: FileViewMode
   revealLocation?: FileRevealLocation | null
   onChange?: (draft: EditorDraft) => void
@@ -175,6 +179,7 @@ export function FileContentView({
   source = file,
   text,
   readOnly = false,
+  wordWrap,
   mode,
   revealLocation = null,
   onChange,
@@ -228,6 +233,7 @@ export function FileContentView({
       file={file}
       text={text}
       readOnly={readOnly}
+      wordWrap={wordWrap}
       mode={mode}
       revealLocation={revealLocation}
       onChange={onChange}

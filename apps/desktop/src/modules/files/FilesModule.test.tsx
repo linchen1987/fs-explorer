@@ -33,9 +33,9 @@ vi.mock("./FileTree", () => ({
 
 let edit: (draft: EditorDraft) => void
 vi.mock("./CodeEditor", () => ({
-  CodeEditor: ({ onChange }: { onChange: typeof edit }) => {
+  CodeEditor: ({ onChange, wordWrap }: { onChange: typeof edit; wordWrap: boolean }) => {
     edit = onChange
-    return <div>编辑器</div>
+    return <div data-wrap={wordWrap}>编辑器</div>
   },
 }))
 
@@ -55,6 +55,33 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+})
+
+it("Markdown 默认自动换行，工具栏与快捷键同步切换且只影响当前文件", async () => {
+  vi.mocked(ipc.readProjectFile).mockImplementation(async (_repo, path) => ({ ...file, path }))
+  await act(async () => root.render(<FilesModule project={project} active />))
+  const button = () => container.querySelector<HTMLButtonElement>("button[aria-label='自动换行']")!
+  expect(button().getAttribute("aria-pressed")).toBe("false")
+  await act(async () => created("notes.MD", "file"))
+  const editor = container.querySelector("[data-wrap]")!
+  expect(editor.getAttribute("data-wrap")).toBe("true")
+  act(() => button().click())
+  expect(editor.getAttribute("data-wrap")).toBe("false")
+  const shortcut = (options: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, altKey: true, code: "KeyZ", key: "Ω", ...options })
+    act(() => { editor.dispatchEvent(event) })
+    return event.defaultPrevented
+  }
+  expect(shortcut({ ctrlKey: true })).toBe(false)
+  expect(shortcut({ isComposing: true })).toBe(false)
+  expect(shortcut({ repeat: true })).toBe(true)
+  expect(button().getAttribute("aria-pressed")).toBe("false")
+  expect(shortcut({})).toBe(true)
+  expect(button().getAttribute("aria-pressed")).toBe("true")
+  expect(editor.getAttribute("data-wrap")).toBe("true")
+  expect(container.textContent).not.toContain("未保存")
+  await act(async () => created("main.ts", "file"))
+  expect(button().getAttribute("aria-pressed")).toBe("false")
 })
 
 it("保存期间的新输入保持未保存，撤销到已保存版本后标记消失", async () => {

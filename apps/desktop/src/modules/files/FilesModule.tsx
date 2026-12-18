@@ -338,6 +338,7 @@ export function FilesModule({ project, active }: ModuleProps) {
         />
       }>
         <FileViewer
+          key={documentId}
           repo={repo}
           selectedPath={selectedPath}
           conflicted={selectedPath ? conflictedPaths.has(selectedPath) : false}
