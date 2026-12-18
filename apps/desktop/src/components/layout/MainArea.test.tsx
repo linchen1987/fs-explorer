@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/stores/projects", () => ({
   useProjectsStore: (selector: (state: unknown) => unknown) => selector({
     projects: mocks.project ? [mocks.project] : [],
+    previousPaths: [],
     selectedPath: mocks.project?.path ?? null,
     statuses: {},
     statusLoading: {},

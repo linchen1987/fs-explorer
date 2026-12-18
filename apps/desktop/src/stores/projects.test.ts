@@ -135,6 +135,21 @@ describe("多窗口项目列表", () => {
     mocks.listProjects.mockResolvedValue({ projects: originalProjects, initialPath: second.path })
   })
 
+  it("只记录实际切换，按最近离开的顺序去重并清理已移除项目", async () => {
+    await state().init()
+    state().select(third.path)
+    state().select(first.path)
+    state().select(third.path)
+    state().select(third.path)
+    useProjectsStore.setState({ dirtyFile: "note.txt" })
+    state().select(second.path)
+    expect(state().previousPaths).toEqual([first.path, second.path])
+    expect(state().projects).toEqual(originalProjects)
+    mocks.listProjects.mockResolvedValue({ projects: [third, second] })
+    await state().syncProjects()
+    expect(state().previousPaths).toEqual([second.path])
+  })
+
   it("按窗口指定路径初始化，后续同步保留当前选择", async () => {
     await state().init()
     expect(state().selectedPath).toBe(second.path)

@@ -24,10 +24,13 @@ const openProjectWindow = vi.fn()
 vi.mock("./open-project-window", () => ({ openProjectWindow: (path: string) => openProjectWindow(path) }))
 const second = { ...project, name: "another", path: "/another" }
 
+const previousPaths: string[] = []
+
 vi.mock("@/stores/projects", () => ({
   useProjectsStore: (selector: (state: unknown) => unknown) => selector({
     projects: [project, second],
     select,
+    previousPaths,
     selectedPath: project.path,
     statuses: {},
     refreshStatus: vi.fn(),
@@ -172,6 +175,21 @@ describe("MainArea 布局与导航快捷键", () => {
     expect(select).not.toHaveBeenCalled()
     await shortcut("™", false, { altKey: true, code: "Digit2" })
     expect(select).toHaveBeenCalledExactlyOnceWith(second.path)
+  })
+
+  it("默认高亮上一个项目，回车直接切回", async () => {
+    previousPaths.push(second.path)
+    try {
+      await shortcut("P", true)
+      const input = document.querySelector('[role="dialog"] input')!
+      expect(document.querySelector("[data-project-path]")?.getAttribute("data-project-path")).toBe(second.path)
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+      })
+      expect(select).toHaveBeenCalledExactlyOnceWith(second.path)
+    } finally {
+      previousPaths.length = 0
+    }
   })
 
   it("项目搜索中按 Shift + Enter 在新窗口打开高亮项目", async () => {

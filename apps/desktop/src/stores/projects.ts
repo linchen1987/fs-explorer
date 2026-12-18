@@ -12,6 +12,8 @@ interface ProjectsState {
   projects: Project[]
   /** 当前窗口选中的项目 */
   selectedPath: string | null
+  /** 本窗口最近离开的项目，最近的在前。 */
+  previousPaths: string[]
   /** 其他窗口移除正在编辑的项目时，保留本窗口的编辑器直到主动切换。 */
   detachedProject: Project | null
   dirtyFile: string | null
@@ -45,6 +47,7 @@ let listRevision = 0
 export const useProjectsStore = create<ProjectsState>((set, get) => ({
   projects: [],
   selectedPath: null,
+  previousPaths: [],
   detachedProject: null,
   dirtyFile: null,
   pendingSelection: null,
@@ -85,6 +88,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
     ++reorderRevision
     set({
       initialized: true, projects, selectedPath, pendingSelection, detachedProject,
+      previousPaths: state.previousPaths.filter((path) => paths.has(path) && path !== selectedPath),
       statuses: Object.fromEntries(Object.entries(state.statuses).filter(keep)),
       statusLoading: Object.fromEntries(Object.entries(state.statusLoading).filter(keep)),
     })
@@ -146,7 +150,10 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       set({ pendingSelection: path })
       return
     }
-    set({ selectedPath: path, pendingSelection: null, detachedProject: null })
+    const { previousPaths, detachedProject } = get()
+    const history = previousPaths.filter((previous) => previous !== path)
+    if (selectedPath && selectedPath !== path && !detachedProject) history.unshift(selectedPath)
+    set({ selectedPath: path, previousPaths: history, pendingSelection: null, detachedProject: null })
     get().refreshStatus(path)
   },
 

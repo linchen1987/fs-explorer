@@ -1,3 +1,4 @@
+import type { Project } from "@fs-explorer/core"
 import { Folder, FolderGit2 } from "lucide-react"
 import {
   Command, CommandEmpty, CommandInput, CommandItem, CommandList, CommandShortcut,
@@ -8,6 +9,16 @@ import {
 import { openProjectWindow } from "./open-project-window"
 import { useProjectsStore } from "@/stores/projects"
 
+function projectSwitcherRows(projects: Project[], selected: string | null, previousPaths: string[]) {
+  // 默认回车切回上一个项目，数字快捷键仍对应侧栏位置。
+  const order = [...previousPaths]
+  if (selected && order.length) order.splice(1, 0, selected)
+  const rank = new Map(order.map((path, index) => [path, index]))
+  return projects
+    .map((project, index) => ({ project, index, rank: rank.get(project.path) ?? projects.length }))
+    .sort((a, b) => a.rank - b.rank)
+}
+
 export function ProjectSwitcher({ open, onOpenChange, onSelect }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -15,6 +26,8 @@ export function ProjectSwitcher({ open, onOpenChange, onSelect }: {
 }) {
   const projects = useProjectsStore((s) => s.projects)
   const selected = useProjectsStore((s) => s.selectedPath)
+  const previousPaths = useProjectsStore((s) => s.previousPaths)
+  const rows = projectSwitcherRows(projects, selected, previousPaths)
   const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform)
 
   return (
@@ -40,7 +53,7 @@ export function ProjectSwitcher({ open, onOpenChange, onSelect }: {
           <CommandInput placeholder="搜索项目名或路径…" />
           <CommandList className="mt-1 p-1">
             <CommandEmpty>没有匹配的项目</CommandEmpty>
-            {projects.map((project, index) => {
+            {rows.map(({ project, index }) => {
               const Icon = project.isGitRepo ? FolderGit2 : Folder
               return (
                 <CommandItem
