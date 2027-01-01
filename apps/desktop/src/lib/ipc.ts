@@ -86,6 +86,8 @@ export const ipc = {
     invoke<ProjectPathMtime>("get_project_path_mtime", { repo, path }),
   readProjectFile: (repo: string, path: string, confirmed = false) =>
     invoke<ProjectFileContent>("read_project_file", { repo, path, confirmed }),
+  readSqlite: (repo: string, path: string, table?: string) =>
+    invoke<{ tables: { name: string }[]; table: string | null; columns: string[]; rows: Record<string, unknown>[]; total: number }>("read_sqlite", { repo, path, table }),
   readProjectTextPage: (repo: string, path: string, page: number) =>
     invoke<{ text: string; pageCount: number }>("read_project_text_page", { repo, path, page }),
   saveProjectFile: (repo: string, path: string, content: string) =>

@@ -5,6 +5,7 @@ use serde::Serialize;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
 
 const CONFIRM_LIMIT: u64 = 50 * 1024 * 1024;
 const TEXT_LIMIT: u64 = 100 * 1024 * 1024;
@@ -20,6 +21,63 @@ pub struct FileContent {
     pub text: Option<String>,
     pub data: Option<String>,
     pub mime: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SqliteTable {
+    pub name: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SqliteTableData {
+    pub tables: Vec<SqliteTable>,
+    pub table: Option<String>,
+    pub columns: Vec<String>,
+    pub rows: Vec<serde_json::Value>,
+    pub total: usize,
+}
+
+fn sqlite_json(path: &Path, sql: &str) -> Result<Vec<serde_json::Value>, String> {
+    let output = Command::new("sqlite3")
+        .args(["-json", "-readonly"])
+        .arg(path)
+        .arg(sql)
+        .output()
+        .map_err(|e| format!("无法启动 SQLite 查看器: {e}"))?;
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if error.is_empty() { "SQLite 查询失败".into() } else { error });
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_str(text.trim()).map_err(|e| format!("SQLite 返回了无效数据: {e}"))
+}
+
+fn sqlite_identifier(value: &str) -> String {
+    format!("\"{}\"", value.replace('"', "\"\""))
+}
+
+/// 读取 SQLite 表名及一张表的少量数据。数据库始终以只读方式打开。
+pub fn read_sqlite(repo: &str, path: &str, table: Option<&str>) -> Result<SqliteTableData, String> {
+    let target = resolve_existing_path(repo, path)?;
+    if !target.is_file() || !target.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("sqlite") || ext.to_string_lossy().eq_ignore_ascii_case("sqlite3") || ext.to_string_lossy().eq_ignore_ascii_case("db")) {
+        return Err("这不是受支持的 SQLite 文件".into());
+    }
+    let table_rows = sqlite_json(&target, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?;
+    let tables: Vec<SqliteTable> = table_rows.into_iter().filter_map(|row| row.get("name").and_then(|v| v.as_str()).map(|name| SqliteTable { name: name.to_string() })).collect();
+    let selected = table.filter(|name| tables.iter().any(|item| item.name == *name)).map(str::to_string);
+    let Some(selected) = selected else { return Ok(SqliteTableData { tables, table: None, columns: Vec::new(), rows: Vec::new(), total: 0 }); };
+    let quoted = sqlite_identifier(&selected);
+    let column_rows = sqlite_json(&target, &format!("PRAGMA table_info({quoted})"))?;
+    let columns = column_rows.into_iter().filter_map(|row| row.get("name").and_then(|v| v.as_str()).map(str::to_string)).collect::<Vec<_>>();
+    let rows = sqlite_json(&target, &format!("SELECT * FROM {quoted} LIMIT 200"))?;
+    let total_rows = sqlite_json(&target, &format!("SELECT COUNT(*) AS count FROM {quoted}"))?;
+    let total = total_rows.first().and_then(|row| row.get("count")).and_then(|value| value.as_u64()).unwrap_or(rows.len() as u64) as usize;
+    Ok(SqliteTableData { tables, table: Some(selected), columns, rows, total })
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]

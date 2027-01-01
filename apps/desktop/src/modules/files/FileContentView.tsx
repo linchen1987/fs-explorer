@@ -9,6 +9,7 @@ import { StaticPreview } from "./StaticPreview"
 import type { EditorDraft } from "./CodeEditor"
 import { PagedText } from "./PagedText"
 import { formatFileSize } from "./file-size"
+import { isSqlitePath, SqliteExplorer } from "./SqliteExplorer"
 
 const CodeEditor = lazy(() =>
   import("./CodeEditor").then((module) => ({ default: module.CodeEditor })),
@@ -188,6 +189,9 @@ export function FileContentView({
   onOpenFile = () => {},
   onToggleMode,
 }: FileContentViewProps) {
+  if (isSqlitePath(file.path)) {
+    return <SqliteExplorer key={`${repo}:${file.path}`} repo={repo} path={file.path} />
+  }
   if (file.kind === "image" && file.data && file.mime) {
     return (
       <div className="flex h-full items-center justify-center overflow-auto bg-muted/20 p-6">

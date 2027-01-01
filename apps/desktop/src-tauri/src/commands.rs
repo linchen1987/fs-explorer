@@ -293,6 +293,17 @@ pub async fn read_project_file(
 }
 
 #[tauri::command]
+pub async fn read_sqlite(
+    repo: String,
+    path: String,
+    table: Option<String>,
+) -> Result<crate::files::SqliteTableData, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::files::read_sqlite(&repo, &path, table.as_deref()))
+        .await
+        .map_err(|e| format!("读取 SQLite 任务失败: {e}"))?
+}
+
+#[tauri::command]
 pub async fn read_project_text_page(
     repo: String,
     path: String,

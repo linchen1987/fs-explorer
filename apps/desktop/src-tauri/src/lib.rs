@@ -66,6 +66,7 @@ pub fn run() {
             commands::get_project_path_mtime,
             preview::html_preview,
             commands::read_project_file,
+            commands::read_sqlite,
             commands::read_project_text_page,
             commands::save_project_file,
             commands::create_project_path,
