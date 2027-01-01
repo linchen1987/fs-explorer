@@ -105,6 +105,7 @@ interface FileSearchPanelProps {
   revision: number
   active: boolean
   selectedPath: string | null
+  treeRequestId?: number
   creating?: boolean
   tree: ReactNode
   treeRef: RefObject<HTMLDivElement | null>
@@ -118,6 +119,7 @@ export function FileSearchPanel({
   revision,
   active,
   selectedPath,
+  treeRequestId,
   creating,
   tree,
   treeRef,
@@ -153,6 +155,12 @@ export function FileSearchPanel({
     inputRef.current?.focus()
     inputRef.current?.select()
   }, [active, consumeSearch, repo, searchRequest])
+
+  useEffect(() => {
+    if (!treeRequestId) return
+    setMode("files")
+    setQuery("")
+  }, [treeRequestId])
 
   useEffect(() => {
     if (!creating) return

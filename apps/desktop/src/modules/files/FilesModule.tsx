@@ -30,7 +30,7 @@ import { FileViewer } from "./FileViewer"
 import { EMPTY_FILE_HISTORY, moveFileHistory, pushFileHistory, removeDeletedPath, renamedPath } from "./file-history"
 import type { FileRevealLocation } from "./file-location"
 
-type FileSelection = { path: string; match?: ContentSearchMatch; created?: boolean }
+type FileSelection = { path: string; match?: ContentSearchMatch; created?: boolean; openRequestId?: number }
 
 type PendingAction =
   | ({ type: "select" } & FileSelection)
@@ -54,6 +54,7 @@ export function FilesModule({ project, active }: ModuleProps) {
   const dirtyRef = useRef(false)
   const closePromptOpenRef = useRef(false)
   const [pending, setPending] = useState<PendingAction | null>(null)
+  const [treeRequestId, setTreeRequestId] = useState<number>()
   const openFileRequest = useFileNavigationStore((s) => s.request)
   const consumeOpenFileRequest = useFileNavigationStore((s) => s.consume)
   const conflictedPaths = useMemo(
@@ -239,7 +240,8 @@ export function FilesModule({ project, active }: ModuleProps) {
     })
   }
 
-  function activateSelection({ path, match, created }: FileSelection) {
+  function activateSelection({ path, match, created, openRequestId }: FileSelection) {
+    if (openRequestId) setTreeRequestId(openRequestId)
     setHistory((current) => pushFileHistory(current, path))
     resetViewer()
     if (match) revealMatch(path, match)
@@ -266,6 +268,7 @@ export function FilesModule({ project, active }: ModuleProps) {
     const { path, match } = selection
     if (!path || savingRef.current) return
     if (path === selectedPath) {
+      if (selection.openRequestId) setTreeRequestId(selection.openRequestId)
       if (match) revealMatch(path, match)
       return
     }
@@ -282,7 +285,7 @@ export function FilesModule({ project, active }: ModuleProps) {
 
   useEffect(() => {
     if (!active || saving || openFileRequest?.repo !== repo) return
-    selectFile(openFileRequest.path)
+    requestSelection({ path: openFileRequest.path, openRequestId: openFileRequest.id })
     consumeOpenFileRequest(openFileRequest.id)
   }, [active, consumeOpenFileRequest, dirty, openFileRequest, repo, saving, selectedPath])
 
@@ -348,6 +351,7 @@ export function FilesModule({ project, active }: ModuleProps) {
           repo={repo}
           revision={filesRevision}
           active={active}
+          treeRequestId={treeRequestId}
           selectedPath={selectedPath}
           conflictedPaths={conflictedPaths}
           onSelect={selectFile}

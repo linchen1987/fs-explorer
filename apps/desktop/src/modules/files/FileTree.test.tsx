@@ -105,12 +105,17 @@ beforeEach(async () => {
   container = document.createElement("div")
   document.body.append(container)
   root = createRoot(container)
+  await renderTree(null)
+})
+
+async function renderTree(selectedPath: string | null, treeRequestId?: number) {
   await act(async () => root.render(
     <FileTree
       repo="/repo"
       revision={0}
       active
-      selectedPath={null}
+      selectedPath={selectedPath}
+      treeRequestId={treeRequestId}
       conflictedPaths={new Set()}
       onSelect={mocks.onSelect}
       onOpenMatch={mocks.onOpenMatch}
@@ -119,7 +124,7 @@ beforeEach(async () => {
       onPathDeleted={mocks.onPathDeleted}
     />,
   ))
-})
+}
 
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -499,4 +504,46 @@ it("远程树按需展开，隐藏搜索和变更操作，F2 无效", async () =
   expect(document.body.textContent).not.toContain("删除文件")
   expect(mocks.searchProjectFiles).not.toHaveBeenCalled()
   expect(mocks.getProjectPathSize).not.toHaveBeenCalled()
+})
+
+it("从其他模块打开文件时展开目录并滚动到文件，重复打开也能重新定位", async () => {
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView")
+  try {
+    await renderTree("src/main.ts", 1)
+    expect(row("src/main.ts").getAttribute("aria-current")).toBe("page")
+    expect(scroll.mock.contexts).toContain(row("src/main.ts"))
+    await click(row("src"))
+    await renderTree("src/main.ts", 1)
+    expect(row("src").getAttribute("aria-expanded")).toBe("false")
+    scroll.mockClear()
+    await renderTree("src/main.ts", 2)
+    expect(scroll.mock.contexts).toContain(row("src/main.ts"))
+  } finally {
+    scroll.mockRestore()
+  }
+})
+
+it("逐层请求分页外的目录和文件，定位时不聚焦父目录", async () => {
+  const path = "lib/deep/file.ts"
+  mocks.listProjectDirectory.mockImplementation(async (_repo, _parent, _limit, reveal) => ({
+    nodes: reveal ? [{ name: reveal.split("/").pop(), path: reveal, kind: reveal === path ? "file" : "directory" }] : [],
+    total: 300,
+  }))
+  const input = container.querySelector("input")!
+  input.focus()
+  await renderTree(path, 1)
+  expect(row(path).getAttribute("aria-current")).toBe("page")
+  expect(document.activeElement).toBe(input)
+})
+
+it("跨模块打开文件时退出搜索并显示当前文件", async () => {
+  const input = container.querySelector("input")!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "readme")
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  expect(container.querySelector('button[title="src"]')).toBeNull()
+  await renderTree("src/main.ts", 1)
+  expect(input.value).toBe("")
+  expect(row("src/main.ts").getAttribute("aria-current")).toBe("page")
 })

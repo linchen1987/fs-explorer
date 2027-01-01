@@ -125,6 +125,7 @@ interface TreeViewProps {
   onSubmitName: (name: string) => Promise<string | null>
   repo: string
   revision: number
+  treeRequestId?: number
   selectedPath: string | null
   conflictedPaths: ReadonlySet<string>
   expanded: Set<string>
@@ -162,19 +163,20 @@ function TreeNode({ node, reveal, renameInput, depth, ...treeProps }: TreeNodePr
   const mtime = mtimes.get(node.path)
   const readingMtime = isReadingMtime(node.path)
   const deleting = deletingPath === node.path
+  const selected = !directory && selectedPath === node.path
   const rowRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (!reveal) return
+    if (!reveal && !selected) return
     rowRef.current?.scrollIntoView?.({ block: "nearest" })
     if (directory) rowRef.current?.focus({ preventScroll: true })
-  }, [reveal, directory])
+  }, [reveal, directory, selected, selected ? treeProps.treeRequestId : undefined])
   const row = (
     <button
       ref={rowRef}
       type="button"
       className={cn(
         "group flex h-8 w-full items-center gap-2 pr-2 text-left text-sm transition-colors hover:bg-accent/60 focus-visible:relative focus-visible:z-10 focus-visible:outline-1 focus-visible:outline-ring",
-        !directory && selectedPath === node.path && "bg-accent text-accent-foreground shadow-[inset_2px_0_0_var(--primary)]",
+        selected && "bg-accent text-accent-foreground shadow-[inset_2px_0_0_var(--primary)]",
       )}
       style={{ paddingLeft: `min(${8 + depth * 14}px, 30%)` }}
       title={conflicted ? `${node.path}（合并冲突）` : node.path}
@@ -185,7 +187,7 @@ function TreeNode({ node, reveal, renameInput, depth, ...treeProps }: TreeNodePr
         event.preventDefault()
         treeProps.onEdit(renameTarget(node))
       }}
-      aria-current={!directory && selectedPath === node.path ? "page" : undefined}
+      aria-current={selected ? "page" : undefined}
       onMouseDown={(event) => {
         // WKWebView 点击按钮不一定自动聚焦，显式聚焦以支持键盘复制和焦点恢复。
         event.currentTarget.focus()
@@ -296,11 +298,24 @@ function DirectoryNodes({
   ...treeProps
 }: DirectoryNodesProps) {
   const [limit, setLimit] = useState(PAGE_SIZE)
-  const [reveal, setReveal] = useState<string>()
+  const { selectedPath } = treeProps
+  const prefix = parentPath ? parentPath + "/" : ""
+  const child = selectedPath?.startsWith(prefix)
+    ? prefix + selectedPath.slice(prefix.length).split("/", 1)[0]
+    : undefined
+  const [reveal, setReveal] = useState(child)
+  const [editedPath, setEditedPath] = useState<string>()
   const page = useAsync(
     () => ipc.listProjectDirectory(repo, parentPath, limit, reveal),
     [repo, parentPath, limit, revision, reveal],
   )
+  // 已加载的目录只在目标缺失时补查，避免每次点击文件都重读目录。
+  useEffect(() => {
+    if (child && page.data && !page.loading && !page.data.nodes.some(node => node.path === child)) {
+      setReveal(child)
+    }
+  }, [child, page.data, page.loading])
+
   const { target, onSubmitName, onCancelEdit } = treeProps
   const input = target?.parent === parentPath && (
     <PathNameInput
@@ -310,7 +325,10 @@ function DirectoryNodes({
       onCancel={onCancelEdit}
       onSubmit={async (name) => {
         const path = await onSubmitName(name)
-        if (path) setReveal(path)
+        if (path) {
+          setEditedPath(path)
+          setReveal(path)
+        }
       }}
     />
   )
@@ -342,7 +360,7 @@ function DirectoryNodes({
         <TreeNode
           key={`${node.kind}:${node.path}`}
           node={node}
-          reveal={node.path === reveal}
+          reveal={node.path === editedPath}
           renameInput={node.path === target?.original?.path && input}
           depth={depth}
           repo={repo}
@@ -373,6 +391,7 @@ interface FileTreeProps {
   repo: string
   revision: number
   active: boolean
+  treeRequestId?: number
   selectedPath: string | null
   conflictedPaths: ReadonlySet<string>
   onSelect: (path: string) => void
@@ -386,6 +405,7 @@ export function FileTree({
   repo,
   revision,
   active,
+  treeRequestId,
   selectedPath,
   conflictedPaths,
   onSelect,
@@ -410,6 +430,23 @@ export function FileTree({
       editGeneration.current += 1
     }
   }, [repo])
+
+  useEffect(() => {
+    if (!selectedPath) return
+    const parents = selectedPath.split("/")
+    parents.pop()
+    setExpanded(current => {
+      let next = current
+      let path = ""
+      for (const name of parents) {
+        path = path ? path + "/" + name : name
+        if (next.has(path)) continue
+        if (next === current) next = new Set(current)
+        next.add(path)
+      }
+      return next
+    })
+  }, [selectedPath, treeRequestId])
 
   function startEdit(next: NameTarget) {
     if (target?.saving || deletingPath) return
@@ -500,6 +537,7 @@ export function FileTree({
     onCancelEdit: () => setTarget(null),
     repo,
     revision,
+    treeRequestId,
     selectedPath,
     conflictedPaths,
     expanded,
@@ -578,6 +616,7 @@ export function FileTree({
         repo={repo}
         revision={revision}
         active={active}
+        treeRequestId={treeRequestId}
         selectedPath={selectedPath}
         treeRef={treeRef}
         onTreeKeyDown={handleTreeKeyDown}
