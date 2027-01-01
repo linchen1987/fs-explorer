@@ -480,3 +480,23 @@ describe("重命名及系统文件管理器", () => {
     }
   })
 })
+
+it("远程树按需展开，隐藏搜索和变更操作，F2 无效", async () => {
+  vi.clearAllMocks()
+  await act(async () => root.render(
+    <FileTree repo="remote://server/data" revision={0} active selectedPath={null}
+      conflictedPaths={new Set()} onSelect={mocks.onSelect} onOpenMatch={mocks.onOpenMatch}
+      onRename={mocks.onRename} onPathCreated={mocks.onPathCreated} onPathDeleted={mocks.onPathDeleted} />,
+  ))
+  expect(mocks.listProjectDirectory).toHaveBeenCalledTimes(1)
+  expect(container.querySelector("input, [aria-label='新建文件']")).toBeNull()
+  await click(row("src"))
+  expect(mocks.listProjectDirectory).toHaveBeenCalledTimes(2)
+  await act(async () => { row("README.md").dispatchEvent(new KeyboardEvent("keydown", {key:"F2", bubbles:true})) })
+  expect(container.querySelector("input")).toBeNull()
+  await openContextMenu("README.md")
+  expect(menuItem("下载到本机")).toBeDefined()
+  expect(document.body.textContent).not.toContain("删除文件")
+  expect(mocks.searchProjectFiles).not.toHaveBeenCalled()
+  expect(mocks.getProjectPathSize).not.toHaveBeenCalled()
+})

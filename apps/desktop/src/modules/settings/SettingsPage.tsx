@@ -1,3 +1,5 @@
+import { ConnectionSettings } from "@/components/layout/ConnectionDialog"
+import { Server } from "lucide-react"
 import type { ReactNode } from "react"
 import { useTheme } from "next-themes"
 import {
@@ -43,6 +45,7 @@ const SECTIONS: Array<{
   icon: LucideIcon
 }> = [
   { id: "general", label: "常规", icon: SlidersHorizontal },
+  { id: "connections", label: "连接", icon: Server },
   { id: "shortcuts", label: "键盘快捷键", icon: Keyboard },
   { id: "search", label: "全局搜索", icon: Search },
   { id: "about", label: "关于", icon: Info },
@@ -562,6 +565,7 @@ export function SettingsPage() {
       }>
         <ScrollArea className="@container/settings h-full [&_[data-slot=scroll-area-viewport]>div]:block!">
           <div className="@container/content mx-auto w-full max-w-4xl px-5 py-7 @min-[600px]/settings:px-8">
+            {section === "connections" && <ConnectionSettings />}
             {section === "general" && <GeneralSettings />}
             {section === "shortcuts" && <ShortcutSettings />}
             {section === "search" && <SearchSettings />}

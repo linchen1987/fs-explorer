@@ -1,8 +1,9 @@
+import type { Connection } from "./remote"
 /**
  * Tauri IPC 的类型化封装。
  * 与 src-tauri/src/commands.rs 一一对应。
  */
-import { invoke } from "@tauri-apps/api/core"
+import { invoke, type Channel } from "@tauri-apps/api/core"
 import type {
   BranchList,
   CommitChanges,
@@ -42,6 +43,19 @@ export type PreviewRequest =
   | { action: "layout"; bounds: { x: number; y: number; width: number; height: number; viewport: number } | null }
   | { action: "close" | "home" | "reload" | "back" | "forward" }
 
+let nextRead = 0
+async function preview<T>(command: string, args: Record<string, unknown>, signal?: AbortSignal) {
+  if (!signal) return invoke<T>(command, args)
+  const readId = ++nextRead
+  const cancel = () => { void invoke("cancel_read", { readId }).catch(() => {}) }
+  signal.addEventListener("abort", cancel, { once: true })
+  try {
+    return await invoke<T>(command, { ...args, readId })
+  } finally {
+    signal.removeEventListener("abort", cancel)
+  }
+}
+
 export const ipc = {
   htmlPreview: (id: string, request: PreviewRequest) =>
     invoke<void>("html_preview", { id, request }),
@@ -60,7 +74,16 @@ export const ipc = {
   closeTerminal: (id: string) => invoke<void>("close_terminal", { id }),
 
   openProjectWindow: (path: string) => invoke<void>("open_project_window", { path }),
-  listProjects: () => invoke<{ projects: Project[]; initialPath: string | null }>("list_projects"),
+  saveConnection: (config: Connection, password: string) =>
+    invoke<Connection>("save_connection", { config, password }),
+  deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
+  browseConnection: (id: string, path: string, limit: number) =>
+    invoke<FileTreePage>("browse_connection", { id, path, limit }),
+  addRemoteProject: (id: string, path: string) => invoke<Project>("add_remote_project", { id, path }),
+  downloadRemote: (repo: string, path: string, progress: Channel<[number, number]>) =>
+    invoke<boolean>("download_remote", { repo, path, progress }),
+  cancelDownload: (id: number) => invoke<void>("cancel_download", { id }),
+  listProjects: () => invoke<{ connections: Connection[]; projects: Project[]; initialPath: string | null }>("list_projects"),
   addProject: (path: string) => invoke<Project>("add_project", { path }),
   removeProject: (path: string) => invoke<void>("remove_project", { path }),
   renameProject: (path: string, name: string) =>
@@ -84,12 +107,12 @@ export const ipc = {
     invoke<ProjectPathSize>("get_project_path_size", { repo, path }),
   getProjectPathMtime: (repo: string, path: string) =>
     invoke<ProjectPathMtime>("get_project_path_mtime", { repo, path }),
-  readProjectFile: (repo: string, path: string, confirmed = false) =>
-    invoke<ProjectFileContent>("read_project_file", { repo, path, confirmed }),
+  readProjectFile: (repo: string, path: string, confirmed = false, signal?: AbortSignal) =>
+    preview<ProjectFileContent>("read_project_file", { repo, path, confirmed }, signal),
   readSqlite: (repo: string, path: string, table?: string) =>
     invoke<{ tables: { name: string }[]; table: string | null; columns: string[]; rows: Record<string, unknown>[]; total: number }>("read_sqlite", { repo, path, table }),
-  readProjectTextPage: (repo: string, path: string, page: number) =>
-    invoke<{ text: string; pageCount: number }>("read_project_text_page", { repo, path, page }),
+  readProjectTextPage: (repo: string, path: string, page: number, signal?: AbortSignal) =>
+    preview<{ text: string; pageCount: number }>("read_project_text_page", { repo, path, page }, signal),
   saveProjectFile: (repo: string, path: string, content: string) =>
     invoke<number>("save_project_file", { repo, path, content }),
   createProjectPath: (repo: string, parent: string, name: string, kind: FileTreeNode["kind"]) =>

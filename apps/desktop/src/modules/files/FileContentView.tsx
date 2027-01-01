@@ -1,3 +1,4 @@
+import { isRemote } from "@/lib/remote"
 import { lazy, Suspense, useEffect, useMemo, useState } from "react"
 import type { ProjectFileContent } from "@fs-explorer/core"
 import { Eye, FileWarning } from "lucide-react"
@@ -114,7 +115,7 @@ function TextFileContent({
       {file.kind === "confirm" && !showPreview && (
         <CenterHint
           title={`文件较大（${formatFileSize(file.size)}）`}
-          desc={readOnly ? "可在「文件」模块中确认打开。" : "加载全文会占用较多内存。大文件模式会关闭语法高亮、折叠和缩略图。"}
+          desc={isRemote(repo) ? "确认后将通过网络加载完整文件。" : readOnly ? "可在「文件」模块中确认打开。" : "加载全文会占用较多内存。大文件模式会关闭语法高亮、折叠和缩略图。"}
         >
           <div className="flex items-center gap-2">
             {html && <Button size="sm" variant="outline" onClick={onToggleMode}><Eye />预览 HTML</Button>}
@@ -189,7 +190,7 @@ export function FileContentView({
   onOpenFile = () => {},
   onToggleMode,
 }: FileContentViewProps) {
-  if (isSqlitePath(file.path)) {
+  if (!isRemote(repo) && isSqlitePath(file.path)) {
     return <SqliteExplorer key={`${repo}:${file.path}`} repo={repo} path={file.path} />
   }
   if (file.kind === "image" && file.data && file.mime) {

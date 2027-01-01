@@ -1,3 +1,4 @@
+import { isRemote } from "@/lib/remote"
 import { useState } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { CenterHint } from "@/components/CenterHint"
@@ -9,7 +10,7 @@ import { ipc } from "@/lib/ipc"
 export function PagedText({ repo, path }: { repo: string; path: string }) {
   const [page, setPage] = useState(0)
   const { data, error, loading, reload } = useAsync(
-    () => ipc.readProjectTextPage(repo, path, page),
+    signal => isRemote(repo) ? ipc.readProjectTextPage(repo, path, page, signal) : ipc.readProjectTextPage(repo, path, page),
     [repo, path, page],
   )
   useRefreshListener(reload)
@@ -17,7 +18,7 @@ export function PagedText({ repo, path }: { repo: string; path: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3 text-xs text-muted-foreground">
-        <span className="mr-auto">超过 100 MiB · 分页只读</span>
+        <span className="mr-auto">{isRemote(repo) ? "分页只读" : "超过 100 MiB · 分页只读"}</span>
         <Button size="icon-sm" variant="ghost" aria-label="上一页" disabled={loading || !page} onClick={() => setPage(page - 1)}>
           <ChevronLeft />
         </Button>
@@ -33,6 +34,7 @@ export function PagedText({ repo, path }: { repo: string; path: string }) {
         <Button size="icon-sm" variant="ghost" aria-label="下一页" disabled={loading || !data || page + 1 >= data.pageCount} onClick={() => setPage(page + 1)}>
           <ChevronRight />
         </Button>
+        {isRemote(repo) && <Button size="sm" variant="ghost" disabled={!data || loading || page+1 === data.pageCount} onClick={() => data && setPage(data.pageCount-1)}>末页</Button>}
       </div>
       {error ? <CenterHint title="无法读取此页" desc={error} /> : loading || !data
         ? <CenterHint title="正在加载此页…" />

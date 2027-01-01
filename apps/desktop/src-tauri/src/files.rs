@@ -456,8 +456,8 @@ fn read_file_with_limit(repo: &str, path: &str, text_limit: u64) -> Result<FileC
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TextPage {
-    text: String,
-    page_count: u64,
+    pub text: String,
+    pub page_count: u64,
 }
 
 pub fn read_text_page(repo: &str, path: &str, page: u64) -> Result<TextPage, String> {
@@ -485,6 +485,10 @@ fn read_page(mut file: &fs::File, size: u64, page: u64) -> Result<Option<String>
     file.seek(SeekFrom::Start(offset))
         .and_then(|_| file.read_exact(&mut bytes))
         .map_err(|e| format!("读取分页失败: {e}"))?;
+    Ok(decode_page(&bytes, page))
+}
+
+pub(crate) fn decode_page(bytes: &[u8], page: u64) -> Option<String> {
     let continuation = |byte: &u8| byte & 0xc0 == 0x80;
     let mut end = bytes.len().min(PAGE_SIZE as usize);
     while bytes.get(end).is_some_and(continuation) {
@@ -496,10 +500,10 @@ fn read_page(mut file: &fs::File, size: u64, page: u64) -> Result<Option<String>
             start += 1;
         }
     }
-    Ok(std::str::from_utf8(&bytes[start..end])
+    std::str::from_utf8(&bytes[start..end])
         .ok()
         .filter(|text| !text.contains('\0'))
-        .map(str::to_owned))
+        .map(str::to_owned)
 }
 
 /// 保存已存在的 UTF-8 文本文件；`fs::write` 不会更改现有文件权限。
@@ -824,7 +828,7 @@ pub(crate) fn resolve_file(repo: &str, path: &str) -> Result<PathBuf, String> {
 }
 
 /// 按扩展名识别媒体；SVG 不在此处，仍按文本内容检测。
-fn media_type(path: &str) -> Option<(&'static str, &'static str)> {
+pub(crate) fn media_type(path: &str) -> Option<(&'static str, &'static str)> {
     let extension = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
     match extension.as_str() {
         "png" => Some(("image", "image/png")),

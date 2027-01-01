@@ -14,6 +14,8 @@ use tauri::{
 /// 只共享项目列表。每个 WebView 独立持有搜索、网页预览和终端会话。
 #[derive(Clone, Default)]
 pub struct WindowSession {
+    pub reads: Arc<Mutex<HashMap<u32, tokio_util::sync::CancellationToken>>>,
+    pub downloads: Arc<Mutex<std::collections::HashSet<u32>>>,
     pub initial_path: Option<String>,
     pub search: Arc<SearchState>,
     pub preview: Arc<PreviewState>,
@@ -36,6 +38,12 @@ impl WindowSessions {
 
     pub fn remove(&self, label: &str) {
         let session = self.0.lock().unwrap().remove(label);
+        if let Some(window) = &session {
+            for (_, token) in window.reads.lock().unwrap().drain() {
+                token.cancel();
+            }
+            window.downloads.lock().unwrap().clear();
+        }
         // 释放 PTY 时可能需要等待子进程退出，不能占用注册表锁。
         drop(session);
     }

@@ -1,86 +1,67 @@
-//! 项目列表持久化（保存在应用配置目录的 projects.json）。
+//! 项目列表持久化（保存在应用配置目录的 workspace.json）。
 
+use crate::remote::Connection;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
-
-fn default_is_git_repo() -> bool {
-    true
-}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
-    /// 所选目录的规范绝对路径（同时作为唯一 id）
+    /// 本机绝对路径或 remote://连接 ID/根目录
     pub path: String,
     /// 展示名（初始为目录名，可由用户自定义）
     pub name: String,
     /// 添加时间（RFC3339 UTC）
     pub added_at: String,
-    /// 是否为 Git 仓库；旧版本配置中的项目都经过 Git 校验，因此缺省为 true
-    #[serde(default = "default_is_git_repo")]
+    /// 是否为 Git 仓库
     pub is_git_repo: bool,
 }
 
 #[derive(Serialize, Deserialize)]
 struct ProjectFile {
-    version: u32,
+    connections: Vec<Connection>,
     projects: Vec<Project>,
 }
 
 pub struct AppState {
     config_path: PathBuf,
+    pub connections: Mutex<Vec<Connection>>,
     pub projects: Mutex<Vec<Project>>,
 }
 
 impl AppState {
-    /// 初始化：读取配置目录中的 projects.json（不存在或损坏时从空列表开始）。
-    #[cfg(test)]
     pub fn init(dir: PathBuf) -> Self {
-        Self::init_with_legacy(dir, None)
-    }
-
-    /// 新配置尚不存在时导入更名前的项目列表，并立即写入新配置目录。
-    pub fn init_with_legacy(dir: PathBuf, legacy_dir: Option<PathBuf>) -> Self {
-        let _ = fs::create_dir_all(&dir);
-        let config_path = dir.join("projects.json");
-        let legacy_path = legacy_dir.map(|dir| dir.join("projects.json"));
-        let (projects, needs_migration) = match Self::load(&config_path) {
-            Some(projects) => (projects, false),
-            None if !config_path.exists() => match legacy_path.as_deref().and_then(Self::load) {
-                Some(projects) => (projects, true),
-                None => (Vec::new(), false),
-            },
-            None => (Vec::new(), false),
+        let config_path = dir.join("workspace.json");
+        let data = match fs::read(&config_path) {
+            Ok(raw) => {
+                serde_json::from_slice::<ProjectFile>(&raw).expect("无法读取 workspace.json")
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir_all(dir).expect("无法创建配置目录");
+                ProjectFile {
+                    projects: vec![],
+                    connections: vec![],
+                }
+            }
+            Err(e) => panic!("无法打开配置文件: {e}"),
         };
-        let state = AppState {
+        Self {
             config_path,
-            projects: Mutex::new(projects),
-        };
-        if needs_migration {
-            let projects = state.projects.lock().unwrap();
-            if let Err(error) = state.save(&projects) {
-                eprintln!("[fs-explorer] 旧项目列表迁移失败: {error}");
-            }
-        }
-        state
-    }
-
-    fn load(path: &Path) -> Option<Vec<Project>> {
-        let raw = fs::read_to_string(path).ok()?;
-        match serde_json::from_str::<ProjectFile>(&raw) {
-            Ok(f) => Some(f.projects),
-            Err(e) => {
-                eprintln!("[fs-explorer] projects.json 解析失败({e})，已忽略");
-                None
-            }
+            projects: Mutex::new(data.projects),
+            connections: Mutex::new(data.connections),
         }
     }
 
+    // 所有事务先锁定项目，再锁定连接。网络请求不占用这两个锁。
     pub fn save(&self, projects: &[Project]) -> Result<(), String> {
+        self.save_all(projects, &self.connections.lock().unwrap())
+    }
+
+    pub fn save_all(&self, projects: &[Project], connections: &[Connection]) -> Result<(), String> {
         let file = ProjectFile {
-            version: 1,
+            connections: connections.to_vec(),
             projects: projects.to_vec(),
         };
         let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
@@ -147,51 +128,12 @@ mod tests {
     }
 
     #[test]
-    fn load_preserves_saved_project_order() {
+    fn ignores_old_config() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(
-            dir.path().join("projects.json"),
-            r#"{
-                "version": 1,
-                "projects": [
-                    { "path": "/tmp/oldest", "name": "oldest", "addedAt": "2025-01-01T00:00:00Z" },
-                    { "path": "/tmp/first", "name": "first", "addedAt": "2026-02-01T00:00:00Z" },
-                    { "path": "/tmp/newest", "name": "newest", "addedAt": "2026-03-01T00:00:00Z" },
-                    { "path": "/tmp/second", "name": "second", "addedAt": "2026-02-01T00:00:00Z" }
-                ]
-            }"#,
-        )
-        .unwrap();
-
-        let state = AppState::init(dir.path().to_path_buf());
-        let projects = state.projects.lock().unwrap();
-        let names = projects.iter().map(|p| p.name.as_str()).collect::<Vec<_>>();
-        assert_eq!(names, ["oldest", "first", "newest", "second"]);
-        assert!(projects.iter().all(|p| p.is_git_repo));
-    }
-
-    #[test]
-    fn migrates_legacy_projects_when_current_config_is_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        let current = dir.path().join("current");
-        let legacy = dir.path().join("legacy");
-        fs::create_dir_all(&legacy).unwrap();
-        fs::write(
-            legacy.join("projects.json"),
-            r#"{
-                "version": 1,
-                "projects": [
-                    { "path": "/tmp/legacy-repo", "name": "legacy-repo", "addedAt": "2026-01-01T00:00:00Z" }
-                ]
-            }"#,
-        )
-        .unwrap();
-
-        let state = AppState::init_with_legacy(current.clone(), Some(legacy));
-        let projects = state.projects.lock().unwrap();
-        assert_eq!(projects.len(), 1);
-        assert_eq!(projects[0].name, "legacy-repo");
-        assert!(current.join("projects.json").is_file());
+        fs::write(dir.path().join("projects.json"), b"unreadable").unwrap();
+        let state = AppState::init(dir.path().into());
+        assert!(state.projects.lock().unwrap().is_empty());
+        assert!(!dir.path().join("workspace.json").exists());
     }
 
     #[test]

@@ -20,7 +20,7 @@ export function errText(e: unknown): string {
  * 带竞态保护的数据获取 hook。
  * deps 变化或调用 reload() 时重新请求；组件卸载/依赖变更后到达的旧响应会被丢弃。
  */
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
+export function useAsync<T>(fn: (signal: AbortSignal) => Promise<T>, deps: unknown[]) {
   const [nonce, setNonce] = useState(0)
   const [state, setState] = useState<AsyncState<T>>({
     data: null,
@@ -31,19 +31,19 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   fnRef.current = fn
 
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
     setState((s) => ({ data: s.data, error: null, loading: true }))
-    fnRef.current().then(
+    fnRef.current(controller.signal).then(
       (data) => {
-        if (!cancelled) setState({ data, error: null, loading: false })
+        if (!controller.signal.aborted) setState({ data, error: null, loading: false })
       },
       (error) => {
-        if (!cancelled)
+        if (!controller.signal.aborted)
           setState({ data: null, error: errText(error), loading: false })
       },
     )
     return () => {
-      cancelled = true
+      controller.abort()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, nonce])

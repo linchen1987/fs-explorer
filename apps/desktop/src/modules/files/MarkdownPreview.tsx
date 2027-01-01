@@ -1,3 +1,4 @@
+import { isRemote } from "@/lib/remote"
 import { isValidElement, useEffect, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -129,7 +130,7 @@ export function MarkdownPreview({
           components={{
             pre: MarkdownPre,
             table: MarkdownTable,
-            img: (props) => <MarkdownImage {...props} repo={repo} filePath={path} />,
+            img: (props) => isRemote(repo) ? <span className="text-muted-foreground">[图片未加载 · {props.alt}]</span> : <MarkdownImage {...props} repo={repo} filePath={path} />,
             a: ({ href, children, node: _node, ...props }) => {
               const external = href ? isRemoteSource(href) : false
               return (

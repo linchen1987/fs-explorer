@@ -1,5 +1,6 @@
+import { isRemote } from "@/lib/remote"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import type { ContentSearchMatch, FileTreeNode } from "@fs-explorer/core"
+import type { ContentSearchMatch, FileTreeNode, ProjectFileContent } from "@fs-explorer/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { confirm } from "@tauri-apps/plugin-dialog"
 import { toast } from "sonner"
@@ -65,9 +66,27 @@ export function FilesModule({ project, active }: ModuleProps) {
   // 文档身份只在切换文件时变化。重命名保留同一个 Monaco 模型和撤销栈。
   const [documentId, setDocumentId] = useState(0)
   const requestKey = selectedPath ? `${repo}:${documentId}` : null
+  // 缓存只在当前项目挂载期间有效。手动刷新、编辑连接或切换项目都会丢弃。
+  const recent = useRef(new Map<string, Promise<ProjectFileContent>>())
+  function read(path: string, confirmed: boolean, signal: AbortSignal) {
+    if (!isRemote(repo)) return ipc.readProjectFile(repo, path, confirmed)
+    const cache = recent.current
+    const previous = cache.get(path)
+    if (previous && !confirmed) return previous
+    const pending = ipc.readProjectFile(repo, path, confirmed, signal)
+    cache.set(path, pending)
+    if (cache.size > 8) cache.delete(cache.keys().next().value!)
+    const forget = () => { if (cache.get(path) === pending) cache.delete(path) }
+    signal.addEventListener("abort", forget, { once: true })
+    pending.then(file => {
+      signal.removeEventListener("abort", forget)
+      if (file.size > 1024 * 1024 || file.kind === "confirm") forget()
+    }, forget)
+    return pending
+  }
   const content = useAsync(
-    () => selectedPath && requestKey
-      ? ipc.readProjectFile(repo, selectedPath, confirmedKey === requestKey).then((file) => ({ key: requestKey, file }))
+    signal => selectedPath && requestKey
+      ? read(selectedPath, confirmedKey === requestKey, signal).then((file) => ({ key: requestKey, file }))
       : Promise.resolve(null),
     [requestKey, confirmedKey],
   )
@@ -148,6 +167,7 @@ export function FilesModule({ project, active }: ModuleProps) {
     if (!active) return
     setFilesRevision((current) => current + 1)
     status.reload()
+    recent.current.clear()
     // 刷新不能覆盖尚未保存的内容；文件列表仍可正常更新。
     if (!dirty && !savingRef.current) content.reload()
   })
@@ -296,7 +316,7 @@ export function FilesModule({ project, active }: ModuleProps) {
 
   useEffect(() => {
     if (!active || !file) return
-    const canPreview = hasPreview(file)
+    const canPreview = hasPreview(file) && !(isRemote(repo) && isHtml(file.path))
     function handleKeyDown(event: KeyboardEvent) {
       if (isPreviewToggleShortcut(event)) {
         if (!canPreview) return
@@ -314,12 +334,12 @@ export function FilesModule({ project, active }: ModuleProps) {
       ) return
       event.preventDefault()
       event.stopPropagation()
-      if (!event.repeat) void save()
+      if (!isRemote(repo) && !event.repeat) void save()
     }
     // 在编辑器内外（包括预览）都使用同一保存和视图切换入口。
     window.addEventListener("keydown", handleKeyDown, true)
     return () => window.removeEventListener("keydown", handleKeyDown, true)
-  }, [active, file, mode, save])
+  }, [active, file, mode, repo, save])
 
   return (
     <>

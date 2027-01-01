@@ -1,3 +1,5 @@
+import { isRemote } from "@/lib/remote"
+import { useSelectedProject } from "@/stores/projects"
 import { Suspense, lazy } from "react"
 import { useTerminalStore } from "@/stores/terminal"
 
@@ -6,7 +8,8 @@ const TerminalPanel = lazy(() => import("@/components/terminal/TerminalPanel"))
 /** 与项目工作区平级，项目切换时保留面板、输出和 shell 进程。 */
 export function GlobalTerminal() {
   const session = useTerminalStore((s) => s.session)
-  const visible = useTerminalStore((s) => s.visible)
+  const project = useSelectedProject()
+  const visible = useTerminalStore((s) => s.visible) && !isRemote(project?.path)
   const hide = useTerminalStore((s) => s.hide)
 
   if (!session) return null

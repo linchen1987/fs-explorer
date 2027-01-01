@@ -7,6 +7,13 @@ use std::collections::HashSet;
 use tauri::{AppHandle, Emitter, Manager, State, Webview};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
+pub(crate) fn require_local(repo: &str) -> Result<(), String> {
+    if !std::path::Path::new(repo).is_absolute() {
+        return Err("此操作仅适用于本机项目".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn git_version() -> Result<String, String> {
     crate::git::git_version()
@@ -39,6 +46,7 @@ pub async fn restart_app(app: AppHandle) {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectList {
+    connections: Vec<crate::remote::Connection>,
     projects: Vec<Project>,
     initial_path: Option<String>,
 }
@@ -50,12 +58,13 @@ pub async fn list_projects(
 ) -> Result<ProjectList, String> {
     Ok(ProjectList {
         projects: state.projects.lock().unwrap().clone(),
+        connections: state.connections.lock().unwrap().clone(),
         initial_path: window.initial_path,
     })
 }
 
 // 通知其他窗口重新读取，避免并发写入时较早发出的快照覆盖新列表。
-fn projects_changed(view: &Webview) {
+pub(crate) fn projects_changed(view: &Webview) {
     if let Err(error) = view.emit("projects-changed", view.label()) {
         eprintln!("[fs-explorer] 通知项目列表变更失败: {error}");
     }
@@ -209,11 +218,17 @@ pub async fn remove_project(
 
 #[tauri::command]
 pub async fn list_project_directory(
+    state: State<'_, AppState>,
     repo: String,
     parent: String,
     limit: usize,
     reveal: Option<String>,
 ) -> Result<crate::files::FileTreePage, String> {
+    if let Some(remote) = crate::remote::reader(&state, &repo)? {
+        return tauri::async_runtime::spawn_blocking(move || remote.list(&parent, limit))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         crate::files::list_directory(&repo, &parent, limit, reveal.as_deref())
     })
@@ -229,6 +244,7 @@ pub async fn search_project_files(
     request_id: u64,
     options: Option<SearchOptions>,
 ) -> Result<crate::files::FileSearchResult, String> {
+    require_local(&repo)?;
     let token = window.search.begin(&repo, SearchKind::Files, request_id);
     drop(window);
     tauri::async_runtime::spawn_blocking(move || {
@@ -246,6 +262,7 @@ pub async fn search_project_content(
     request_id: u64,
     options: Option<SearchOptions>,
 ) -> Result<crate::search::ContentSearchResult, String> {
+    require_local(&repo)?;
     let token = window.search.begin(&repo, SearchKind::Content, request_id);
     drop(window);
     tauri::async_runtime::spawn_blocking(move || {
@@ -260,6 +277,7 @@ pub async fn get_project_path_size(
     repo: String,
     path: String,
 ) -> Result<crate::files::PathSize, String> {
+    require_local(&repo)?;
     tauri::async_runtime::spawn_blocking(move || crate::files::path_size(&repo, &path))
         .await
         .map_err(|e| format!("统计项目路径大小任务失败: {e}"))?
@@ -270,6 +288,7 @@ pub async fn get_project_path_mtime(
     repo: String,
     path: String,
 ) -> Result<crate::files::PathMtime, String> {
+    require_local(&repo)?;
     tauri::async_runtime::spawn_blocking(move || crate::files::path_mtime(&repo, &path))
         .await
         .map_err(|e| format!("读取项目路径修改时间任务失败: {e}"))?
@@ -277,10 +296,21 @@ pub async fn get_project_path_mtime(
 
 #[tauri::command]
 pub async fn read_project_file(
+    window: WindowSession,
+    read_id: Option<u32>,
+    state: State<'_, AppState>,
     repo: String,
     path: String,
     confirmed: Option<bool>,
 ) -> Result<crate::files::FileContent, String> {
+    if let Some(remote) = crate::remote::reader(&state, &repo)? {
+        let remote = remote.preview(window, read_id);
+        return tauri::async_runtime::spawn_blocking(move || {
+            remote.file(&path, confirmed.unwrap_or(false))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         if confirmed.unwrap_or(false) {
             crate::files::read_confirmed_file(&repo, &path)
@@ -298,24 +328,41 @@ pub async fn read_sqlite(
     path: String,
     table: Option<String>,
 ) -> Result<crate::files::SqliteTableData, String> {
-    tauri::async_runtime::spawn_blocking(move || crate::files::read_sqlite(&repo, &path, table.as_deref()))
-        .await
-        .map_err(|e| format!("读取 SQLite 任务失败: {e}"))?
+    require_local(&repo)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::files::read_sqlite(&repo, &path, table.as_deref())
+    })
+    .await
+    .map_err(|e| format!("读取 SQLite 任务失败: {e}"))?
 }
 
 #[tauri::command]
 pub async fn read_project_text_page(
+    window: WindowSession,
+    read_id: Option<u32>,
+    state: State<'_, AppState>,
     repo: String,
     path: String,
     page: u64,
 ) -> Result<crate::files::TextPage, String> {
+    if let Some(remote) = crate::remote::reader(&state, &repo)? {
+        let remote = remote.preview(window, read_id);
+        return tauri::async_runtime::spawn_blocking(move || remote.page(&path, page))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     tauri::async_runtime::spawn_blocking(move || crate::files::read_text_page(&repo, &path, page))
         .await
         .map_err(|e| format!("读取分页任务失败: {e}"))?
 }
 
 #[tauri::command]
-pub async fn save_project_file(repo: String, path: String, content: String) -> Result<usize, String> {
+pub async fn save_project_file(
+    repo: String,
+    path: String,
+    content: String,
+) -> Result<usize, String> {
+    require_local(&repo)?;
     tauri::async_runtime::spawn_blocking(move || {
         crate::files::save_file(&repo, &path, &content)?;
         Ok(content.len())
@@ -331,6 +378,7 @@ pub async fn create_project_path(
     name: String,
     kind: crate::files::CreateKind,
 ) -> Result<(), String> {
+    require_local(&repo)?;
     tauri::async_runtime::spawn_blocking(move || {
         crate::files::create_path(&repo, &parent, &name, kind)
     })
@@ -340,6 +388,7 @@ pub async fn create_project_path(
 
 #[tauri::command]
 pub async fn rename_project_path(repo: String, path: String, name: String) -> Result<(), String> {
+    require_local(&repo)?;
     tauri::async_runtime::spawn_blocking(move || crate::files::rename_path(&repo, &path, &name))
         .await
         .map_err(|e| format!("重命名任务失败: {e}"))?
@@ -347,6 +396,7 @@ pub async fn rename_project_path(repo: String, path: String, name: String) -> Re
 
 #[tauri::command]
 pub async fn open_in_file_manager(repo: String, path: String) -> Result<(), String> {
+    require_local(&repo)?;
     tauri::async_runtime::spawn_blocking(move || crate::files::open_in_file_manager(&repo, &path))
         .await
         .map_err(|e| format!("打开文件管理器任务失败: {e}"))?
@@ -354,6 +404,7 @@ pub async fn open_in_file_manager(repo: String, path: String) -> Result<(), Stri
 
 #[tauri::command]
 pub async fn delete_project_path(repo: String, path: String) -> Result<(), String> {
+    require_local(&repo)?;
     tauri::async_runtime::spawn_blocking(move || crate::files::delete_path(&repo, &path))
         .await
         .map_err(|e| format!("删除项目路径任务失败: {e}"))?
@@ -362,6 +413,7 @@ pub async fn delete_project_path(repo: String, path: String) -> Result<(), Strin
 /// 将仓库内若干文件或目录以「文件本体」形式写入系统剪贴板。
 #[tauri::command]
 pub async fn copy_files_to_clipboard(repo: String, paths: Vec<String>) -> Result<(), String> {
+    require_local(&repo)?;
     tauri::async_runtime::spawn_blocking(move || {
         let paths: Vec<std::path::PathBuf> = paths
             .iter()
@@ -377,6 +429,7 @@ pub async fn copy_files_to_clipboard(repo: String, paths: Vec<String>) -> Result
 pub async fn get_worktree_status(
     repo: String,
 ) -> Result<crate::git::status::WorktreeStatus, String> {
+    require_local(&repo)?;
     tauri::async_runtime::spawn_blocking(move || crate::git::status::status(&repo))
         .await
         .map_err(|e| format!("读取工作区状态任务失败: {e}"))?
@@ -384,6 +437,7 @@ pub async fn get_worktree_status(
 
 #[tauri::command]
 pub async fn list_branches(repo: String) -> Result<crate::git::refs::BranchList, String> {
+    require_local(&repo)?;
     crate::git::refs::list_branches(&repo)
 }
 
@@ -393,6 +447,7 @@ pub async fn compare_refs(
     base: String,
     head: String,
 ) -> Result<crate::git::diff::CompareResult, String> {
+    require_local(&repo)?;
     crate::git::diff::compare_refs(&repo, &base, &head)
 }
 
@@ -403,6 +458,7 @@ pub async fn list_commits(
     skip: usize,
     limit: usize,
 ) -> Result<crate::git::history::HistoryPage, String> {
+    require_local(&repo)?;
     crate::git::history::list_commits(&repo, revision.as_deref(), skip, limit)
 }
 
@@ -411,6 +467,7 @@ pub async fn get_commit_changes(
     repo: String,
     sha: String,
 ) -> Result<crate::git::history::CommitChanges, String> {
+    require_local(&repo)?;
     crate::git::history::get_commit_changes(&repo, &sha)
 }
 
@@ -421,6 +478,7 @@ pub async fn diff_commit_file(
     path: String,
     old_path: Option<String>,
 ) -> Result<String, String> {
+    require_local(&repo)?;
     crate::git::history::diff_commit_file(&repo, &sha, &path, old_path.as_deref())
 }
 
@@ -432,6 +490,7 @@ pub async fn diff_refs_file(
     path: String,
     old_path: Option<String>,
 ) -> Result<String, String> {
+    require_local(&repo)?;
     crate::git::diff::diff_refs_file(&repo, &base, &head, &path, old_path.as_deref())
 }
 
@@ -442,21 +501,25 @@ pub async fn diff_worktree_file(
     staged: bool,
     old_path: Option<String>,
 ) -> Result<String, String> {
+    require_local(&repo)?;
     crate::git::diff::diff_worktree_file(&repo, &path, staged, old_path.as_deref())
 }
 
 #[tauri::command]
 pub async fn diff_untracked_file(repo: String, path: String) -> Result<String, String> {
+    require_local(&repo)?;
     crate::git::diff::diff_untracked_file(&repo, &path)
 }
 
 #[tauri::command]
 pub async fn stage_paths(repo: String, paths: Vec<String>) -> Result<(), String> {
+    require_local(&repo)?;
     crate::git::diff::stage_paths(&repo, &paths)
 }
 
 #[tauri::command]
 pub async fn unstage_paths(repo: String, paths: Vec<String>) -> Result<(), String> {
+    require_local(&repo)?;
     crate::git::diff::unstage_paths(&repo, &paths)
 }
 
@@ -468,6 +531,7 @@ pub fn open_terminal(
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
+    require_local(&repo)?;
     crate::terminal::open(view, &window.terminal, repo, cols, rows)
 }
 
@@ -482,6 +546,7 @@ pub fn change_terminal_directory(
     id: String,
     path: String,
 ) -> Result<(), String> {
+    require_local(&path)?;
     crate::terminal::change_directory(&window.terminal, &id, &path)
 }
 

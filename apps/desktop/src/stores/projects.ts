@@ -1,3 +1,4 @@
+import { isRemote, type Connection } from "@/lib/remote"
 import { useCallback, useEffect } from "react"
 import type { Project, WorktreeStatus } from "@fs-explorer/core"
 import { create } from "zustand"
@@ -9,6 +10,7 @@ export type StatusResult =
   | { err: string }
 
 interface ProjectsState {
+  connections: Connection[]
   projects: Project[]
   /** 当前窗口选中的项目 */
   selectedPath: string | null
@@ -46,6 +48,7 @@ let listRevision = 0
 
 export const useProjectsStore = create<ProjectsState>((set, get) => ({
   projects: [],
+  connections: [],
   selectedPath: null,
   previousPaths: [],
   detachedProject: null,
@@ -70,7 +73,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
 
   syncProjects: async (removedHere) => {
     const revision = ++listRevision
-    const { projects, initialPath } = await ipc.listProjects()
+    const { projects, initialPath, connections } = await ipc.listProjects()
     if (revision !== listRevision) return
 
     const state = get()
@@ -81,13 +84,13 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       : null
     const selectedPath = selected && (paths.has(selected) || detachedProject)
       ? selected
-      : projects[0]?.path ?? null
+      : projects.find(p => !isRemote(p.path))?.path ?? null
     const pendingSelection = state.pendingSelection && paths.has(state.pendingSelection)
       ? state.pendingSelection : null
     const keep = ([path]: [string, unknown]) => paths.has(path) || path === selectedPath
     ++reorderRevision
     set({
-      initialized: true, projects, selectedPath, pendingSelection, detachedProject,
+      initialized: true, projects, connections, selectedPath, pendingSelection, detachedProject,
       previousPaths: state.previousPaths.filter((path) => paths.has(path) && path !== selectedPath),
       statuses: Object.fromEntries(Object.entries(state.statuses).filter(keep)),
       statusLoading: Object.fromEntries(Object.entries(state.statusLoading).filter(keep)),

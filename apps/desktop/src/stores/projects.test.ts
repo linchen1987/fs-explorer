@@ -200,3 +200,19 @@ describe("多窗口项目列表", () => {
     expect(state().selectedPath).toBe(third.path)
   })
 })
+
+it("重启不主动打开远程项目，同路径项目独立选择且不请求 Git", async () => {
+  vi.clearAllMocks()
+  useProjectsStore.setState(useProjectsStore.getInitialState())
+  const projects = ["one", "two"].map(id => ({ ...first, path: `remote://${id}/work`, isGitRepo:false }))
+  mocks.listProjects.mockResolvedValue({ projects, connections:[], initialPath:null })
+  const state = useProjectsStore.getState
+  await state().init()
+  expect(state().selectedPath).toBeNull()
+  state().select(projects[0].path)
+  state().select(projects[1].path)
+  await state().refreshStatuses()
+  expect(state().selectedPath).toBe(projects[1].path)
+  expect(state().previousPaths).toEqual([projects[0].path])
+  expect(mocks.getWorktreeStatus).not.toHaveBeenCalled()
+})

@@ -1,6 +1,8 @@
-import { useState } from "react"
+import { downloadFile } from "./download"
+import { ActiveConnection, isRemote } from "@/lib/remote"
+import { useContext, useState } from "react"
 import type { ProjectFileContent } from "@fs-explorer/core"
-import { ArrowLeft, ArrowRight, Code2, Copy, Eye, FileCode2, WrapText } from "lucide-react"
+import { ArrowLeft, ArrowRight, Code2, Copy, Download, Eye, FileCode2, WrapText } from "lucide-react"
 import { toast } from "sonner"
 import { errText } from "@/lib/async"
 import { RestoreSidebar } from "@/components/layout/SidebarSplit"
@@ -61,6 +63,7 @@ export function FileViewer({
   onBack,
   onForward,
 }: FileViewerProps) {
+  const connection = useContext(ActiveConnection)
   const [wrapOverride, setWrapOverride] = useState<boolean | null>(null)
   if (!selectedPath) {
     return (
@@ -140,6 +143,10 @@ export function FileViewer({
         >
           <Copy />
         </Button>
+        {isRemote(repo) && connection?.allowDownload !== false && <Button variant="ghost" size="icon-sm" title="下载到本机" onClick={() =>
+          void downloadFile(repo, currentPath)}>
+          <Download />
+        </Button>}
         {conflicted && (
           <Badge variant="destructive" className="shrink-0 px-1.5 font-normal">
             合并冲突
@@ -170,7 +177,7 @@ export function FileViewer({
               <WrapText />
             </Button>
           )}
-          {file && hasPreview(file) && (
+          {file && hasPreview(file) && !(isRemote(repo) && isHtml(file.path)) && (
             <Tabs
               value={mode}
               onValueChange={(value) => onModeChange(value as FileViewMode)}
@@ -218,7 +225,8 @@ export function FileViewer({
             mode={mode}
             wordWrap={wordWrap}
             revealLocation={revealLocation}
-            onChange={onChange}
+            readOnly={isRemote(repo)}
+            onChange={isRemote(repo) ? undefined : onChange}
             dirty={dirty}
             onConfirm={onConfirm}
             onOpenFile={onOpenFile}

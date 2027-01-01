@@ -1,3 +1,4 @@
+import { locationLabel } from "@/lib/remote"
 import type { Project } from "@fs-explorer/core"
 import { Folder, FolderGit2 } from "lucide-react"
 import {
@@ -24,6 +25,7 @@ export function ProjectSwitcher({ open, onOpenChange, onSelect }: {
   onOpenChange: (open: boolean) => void
   onSelect: (path: string) => void
 }) {
+  const connections = useProjectsStore(s => s.connections)
   const projects = useProjectsStore((s) => s.projects)
   const selected = useProjectsStore((s) => s.selectedPath)
   const previousPaths = useProjectsStore((s) => s.previousPaths)
@@ -54,13 +56,14 @@ export function ProjectSwitcher({ open, onOpenChange, onSelect }: {
           <CommandList className="mt-1 p-1">
             <CommandEmpty>没有匹配的项目</CommandEmpty>
             {rows.map(({ project, index }) => {
+              const location = locationLabel(project.path, connections)
               const Icon = project.isGitRepo ? FolderGit2 : Folder
               return (
                 <CommandItem
                   key={project.path}
                   value={project.path}
                   data-project-path={project.path}
-                  keywords={[project.name]}
+                  keywords={[project.name, location]}
                   onSelect={() => {
                     onOpenChange(false)
                     onSelect(project.path)
@@ -70,7 +73,7 @@ export function ProjectSwitcher({ open, onOpenChange, onSelect }: {
                   <Icon className="text-muted-foreground" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{project.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground" title={project.path}>{project.path}</span>
+                    <span className="block truncate text-xs text-muted-foreground" title={location}>{location}</span>
                   </span>
                   {selected === project.path && <span className="text-xs text-primary">当前</span>}
                   <CommandShortcut>{index < 9 && `${mac ? "⌥⌘" : "Ctrl+Alt+"}${index + 1}`}</CommandShortcut>

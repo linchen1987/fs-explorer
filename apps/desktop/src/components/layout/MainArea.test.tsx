@@ -84,3 +84,11 @@ describe("MainArea 普通目录", () => {
     expect(moduleTrigger(html, "工作区")).toContain("data-state=\"active\"")
   })
 })
+
+it("远程项目只展示文件入口", () => {
+  mocks.project = { ...project, path: "remote://abc/work" }
+  const html = renderMainArea()
+  expect(html).toContain("文件 · 只读")
+  expect(html).not.toContain("切换终端")
+  expect(html).not.toContain("提交历史")
+})

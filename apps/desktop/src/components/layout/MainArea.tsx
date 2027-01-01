@@ -1,3 +1,5 @@
+import { ConnectionDialog } from "./ConnectionDialog"
+import { ActiveConnection, connectionFor, isRemote, locationLabel } from "@/lib/remote"
 import { Suspense, useCallback, useEffect, useState } from "react"
 import {
   ArrowDown,
@@ -36,6 +38,7 @@ import { useSettingsStore } from "@/stores/settings"
 import { useTerminalStore } from "@/stores/terminal"
 
 function Welcome() {
+  const [adding, setAdding] = useState(false)
   const add = useProjectsStore((s) => s.add)
   const projects = useProjectsStore((s) => s.projects)
 
@@ -63,16 +66,17 @@ function Welcome() {
       }
       desc={
         projects.length === 0
-          ? "添加一个本地目录作为项目；普通目录也可使用文件浏览与编辑功能。"
+          ? "添加本机目录，或连接 SSH、WebDAV、S3 浏览远程文件。"
           : "或添加新项目。"
       }
       className="gap-4"
     >
       {projects.length === 0 && (
-        <Button onClick={handleAdd}>
+        <Button onClick={() => setAdding(true)}>
           <Plus /> 添加项目
         </Button>
       )}
+      {adding && <ConnectionDialog close={() => setAdding(false)} onLocal={handleAdd} />}
     </CenterHint>
   )
 }
@@ -97,6 +101,9 @@ export function MainArea() {
   const openFileRequest = useFileNavigationStore((s) => s.request)
   const openSearch = useFileNavigationStore((s) => s.openSearch)
   const repo = project?.path ?? null
+  const connections = useProjectsStore(s => s.connections)
+  const remote = isRemote(repo)
+  const connection = repo ? connectionFor(repo, connections) : undefined
   const isGitRepo = project?.isGitRepo ?? true
   const activeModule = isGitRepo ? active : "files"
 
@@ -107,7 +114,7 @@ export function MainArea() {
   }, [repo, refreshStatus])
 
   const handleToggleTerminal = useCallback(() => {
-    toggleTerminal(project)
+    if (!isRemote(project?.path)) toggleTerminal(project)
   }, [project, toggleTerminal])
 
   const switchProject = useCallback((path: string) => {
@@ -184,7 +191,7 @@ export function MainArea() {
       if (event.altKey) return
       if (key === "p" && event.shiftKey && projects.length) {
         run(() => setSwitcherOpen(true))
-      } else if (repo && ((key === "p" && !event.shiftKey) || (key === "f" && event.shiftKey))) {
+      } else if (repo && !isRemote(repo) && ((key === "p" && !event.shiftKey) || (key === "f" && event.shiftKey))) {
         run(() => {
           closeSettings()
           useLayoutStore.getState().update("files", { collapsed: false })
@@ -236,8 +243,8 @@ export function MainArea() {
           </TooltipTrigger>
           <TooltipContent>切换项目（⌘⇧P / Ctrl+Shift+P）</TooltipContent>
         </Tooltip>
-        <span className="min-w-0 truncate text-xs text-muted-foreground" title={project.path}>
-          {project.path}
+        <span className="min-w-0 truncate text-xs text-muted-foreground" title={locationLabel(project.path, connections)}>
+          {locationLabel(project.path, connections)}
         </span>
         {st && (
           <span className="flex min-w-0 max-w-[42%] items-center gap-1.5 text-xs text-muted-foreground">
@@ -267,7 +274,7 @@ export function MainArea() {
           </span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <Tooltip>
+          {!remote && <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant={terminalOpen ? "secondary" : "ghost"}
@@ -281,7 +288,7 @@ export function MainArea() {
               </Button>
             </TooltipTrigger>
             <TooltipContent>终端（⌘J / Ctrl+J）</TooltipContent>
-          </Tooltip>
+          </Tooltip>}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -309,7 +316,7 @@ export function MainArea() {
           <div className="flex shrink-0 items-center gap-2.5 border-b px-3 py-1.5">
             <SidebarToggle id={activeModule} />
             <span className="h-4 w-px shrink-0 bg-border" />
-            <TabsList className="h-9 gap-1">
+            {remote ? <span className="text-xs text-muted-foreground">文件 · 只读</span> : <TabsList className="h-9 gap-1">
               {MODULES.map((m, index) => (
                 <TabsTrigger
                   key={m.id}
@@ -325,7 +332,7 @@ export function MainArea() {
                   {m.title}
                 </TabsTrigger>
               ))}
-            </TabsList>
+            </TabsList>}
           </div>
           {MODULES.map((m) => (
             <TabsContent
@@ -337,7 +344,9 @@ export function MainArea() {
               {/* 切换项目时重挂载模块，避免旧仓库的异步数据和选择状态串入新仓库。 */}
               {mountedIds.includes(m.id) && (
                 <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-muted-foreground">正在加载模块…</div>}>
-                  <m.component key={project.path} project={project} active={!settingsOpen && activeModule === m.id} />
+                  <ActiveConnection value={connection}>
+                    <m.component key={connection ? JSON.stringify([project.path, connection]) : project.path} project={project} active={!settingsOpen && activeModule === m.id} />
+                  </ActiveConnection>
                 </Suspense>
               )}
             </TabsContent>

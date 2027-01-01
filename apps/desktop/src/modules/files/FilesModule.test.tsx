@@ -167,3 +167,18 @@ it("改名失败时保留原路径和草稿", async () => {
   expect(container.textContent).toContain(file.path)
   expect(container.textContent).toContain("未保存")
 })
+
+it("切换远程文件会取消旧预览，再次打开时重新请求", async () => {
+  const remote = { ...project, path: "remote://ssh/sample" }
+  const read = vi.mocked(ipc.readProjectFile).mockImplementation(() => new Promise(() => {}))
+  const open = (path: string) => useFileNavigationStore.getState().openFile(remote.path, path)
+  open("first.txt")
+  await act(async () => root.render(<FilesModule project={remote} active />))
+  const first = read.mock.calls[0][3]
+  expect(first?.aborted).toBe(false)
+  await act(async () => { open("next.txt") })
+  expect(first?.aborted).toBe(true)
+  await act(async () => { open("first.txt") })
+  expect(read.mock.calls.map(call => call[1])).toEqual(["first.txt", "next.txt", "first.txt"])
+  expect(read.mock.calls[2][3]?.aborted).toBe(false)
+})

@@ -1,6 +1,6 @@
 import { create } from "zustand"
 
-export type SettingsSection = "general" | "shortcuts" | "search" | "about"
+export type SettingsSection = "connections" | "general" | "shortcuts" | "search" | "about"
 
 interface SettingsState {
   isOpen: boolean

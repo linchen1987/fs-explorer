@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { downloadFile } from "./download"
+import { ActiveConnection, isRemote } from "@/lib/remote"
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { confirm } from "@tauri-apps/plugin-dialog"
 import { toast } from "sonner"
 import {
@@ -65,9 +67,20 @@ function PathMenuContent({ repo, node, onEdit, children }: {
   onEdit: (target: NameTarget) => void
   children?: ReactNode
 }) {
+  const connection = useContext(ActiveConnection)
   const pending = useRef<NameTarget | null>(null)
   const directory = node?.kind !== "file"
   const path = node?.path ?? ""
+  if (isRemote(repo)) return (
+    <ContextMenuContent>
+      <ContextMenuItem onSelect={() => void navigator.clipboard.writeText(path || "/")}>
+        <Copy />复制相对路径
+      </ContextMenuItem>
+      {connection?.allowDownload !== false && node?.kind === "file" && <ContextMenuItem onSelect={() => void downloadFile(repo, path)}>
+        下载到本机
+      </ContextMenuItem>}
+    </ContextMenuContent>
+  )
   const managerLabel = fileManagerLabel(directory)
   return (
     <ContextMenuContent
@@ -168,7 +181,7 @@ function TreeNode({ node, reveal, renameInput, depth, ...treeProps }: TreeNodePr
       aria-expanded={directory ? open : undefined}
       aria-keyshortcuts="F2"
       onKeyDown={(event) => {
-        if (event.key !== "F2" || event.repeat || event.nativeEvent.isComposing || deleting) return
+        if (isRemote(treeProps.repo) || event.key !== "F2" || event.repeat || event.nativeEvent.isComposing || deleting) return
         event.preventDefault()
         treeProps.onEdit(renameTarget(node))
       }}
@@ -344,7 +357,7 @@ function DirectoryNodes({
           style={{ paddingLeft: `${24 + depth * 14}px` }}
           onClick={() => setLimit((current) => current + PAGE_SIZE)}
         >
-          显示更多（剩余 {page.data.total - page.data.nodes.length} 项）
+          显示更多{!isRemote(repo) && `（剩余 ${page.data.total - page.data.nodes.length} 项）`}
         </button>
       )}
       {!input && page.data.total === 0 && (
@@ -521,41 +534,47 @@ export function FileTree({
             </span>
           )}
         </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="@max-[210px]/pane:size-7"
-          title="在项目根目录新建文件"
-          aria-label="新建文件"
-          disabled={target?.saving}
-          onClick={() => startEdit({ parent: "", kind: "file" })}
-        >
-          <FilePlus2 />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="@max-[210px]/pane:size-7"
-          title="在项目根目录新建目录"
-          aria-label="新建目录"
-          disabled={target?.saving}
-          onClick={() => startEdit({ parent: "", kind: "directory" })}
-        >
-          <FolderPlus />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="@max-[210px]/pane:size-7"
-          title="查看项目及一级子项大小"
-          aria-label="查看项目及一级子项大小"
-          disabled={projectMeasuring}
-          onClick={() => treeProps.onMeasure("")}
-        >
-          {projectMeasuring ? <LoaderCircle className="animate-spin" /> : <HardDrive />}
-        </Button>
+        {!isRemote(repo) && <>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="@max-[210px]/pane:size-7"
+            title="在项目根目录新建文件"
+            aria-label="新建文件"
+            disabled={target?.saving}
+            onClick={() => startEdit({ parent: "", kind: "file" })}
+          >
+            <FilePlus2 />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="@max-[210px]/pane:size-7"
+            title="在项目根目录新建目录"
+            aria-label="新建目录"
+            disabled={target?.saving}
+            onClick={() => startEdit({ parent: "", kind: "directory" })}
+          >
+            <FolderPlus />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="@max-[210px]/pane:size-7"
+            title="查看项目及一级子项大小"
+            aria-label="查看项目及一级子项大小"
+            disabled={projectMeasuring}
+            onClick={() => treeProps.onMeasure("")}
+          >
+            {projectMeasuring ? <LoaderCircle className="animate-spin" /> : <HardDrive />}
+          </Button>
+        </>}
       </div>
-      <FileSearchPanel
+      {isRemote(repo) ? (
+        <div className="min-h-0 flex-1 overflow-auto py-1">
+          <DirectoryNodes parentPath="" depth={0} {...treeProps} />
+        </div>
+      ) : <FileSearchPanel
         repo={repo}
         revision={revision}
         active={active}
@@ -575,7 +594,7 @@ export function FileTree({
             <PathMenuContent repo={repo} onEdit={startEdit} />
           </ContextMenu>
         }
-      />
+      />}
     </div>
   )
 }

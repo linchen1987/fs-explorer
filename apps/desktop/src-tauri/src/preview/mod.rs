@@ -57,6 +57,7 @@ pub async fn html_preview(
     let current = session.as_ref().filter(|s| s.id == id);
     let args = match request {
         Action::Open { repo, path, text } => {
+            crate::commands::require_local(&repo)?;
             if !app.projects.lock().unwrap().iter().any(|p| p.path == repo) {
                 return Err("项目已关闭".into());
             }

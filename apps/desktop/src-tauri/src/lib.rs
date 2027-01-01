@@ -3,6 +3,7 @@ mod commands;
 mod files;
 mod git;
 mod preview;
+mod remote;
 mod search;
 mod state;
 mod terminal;
@@ -22,24 +23,11 @@ pub fn run() {
         )
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // 支持通过 FS_EXPLORER_CONFIG_DIR 覆盖配置目录（保留旧变量兼容便携化配置）。
-            let config_override = std::env::var("FS_EXPLORER_CONFIG_DIR")
-                .ok()
-                .filter(|dir| !dir.is_empty())
-                .or_else(|| {
-                    std::env::var("GIT_GUI_CONFIG_DIR")
-                        .ok()
-                        .filter(|dir| !dir.is_empty())
-                });
-            let (config_dir, legacy_config_dir) = match config_override {
-                Some(dir) => (std::path::PathBuf::from(dir), None),
-                None => {
-                    let dir = app.path().app_config_dir()?;
-                    let legacy = dir.parent().map(|parent| parent.join("com.gitgui.desktop"));
-                    (dir, legacy)
-                }
-            };
-            app.manage(AppState::init_with_legacy(config_dir, legacy_config_dir));
+            let dir = std::env::var_os("FS_EXPLORER_CONFIG_DIR")
+                .filter(|v| !v.is_empty())
+                .map(std::path::PathBuf::from)
+                .unwrap_or(app.path().app_config_dir()?);
+            app.manage(AppState::init(dir));
             let sessions = WindowSessions::default();
             sessions.register("main", None);
             app.manage(sessions);
@@ -52,6 +40,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             windows::open_project_window,
+            remote::save_connection,
+            remote::delete_connection,
+            remote::browse_connection,
+            remote::add_remote_project,
+            remote::download::download_remote,
+            remote::cancel_read,
+            remote::download::cancel_download,
             commands::git_version,
             commands::restart_app,
             commands::list_projects,

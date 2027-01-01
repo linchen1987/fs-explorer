@@ -1,3 +1,6 @@
+import { ConnectionDialog } from "./ConnectionDialog"
+import { connectionFor, locationLabel } from "@/lib/remote"
+import { Cloud, Server, Database } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import {
   closestCenter,
@@ -125,8 +128,10 @@ function ProjectListItem({
     if (selected && !collapsed) row.current?.scrollIntoView({ block: "nearest" })
   }, [selected, collapsed])
 
-  const ProjectIcon = project.isGitRepo ? FolderGit2 : Folder
-  const title = project.name === project.path.split("/").pop()
+  const connections = useProjectsStore(s => s.connections)
+  const connection = connectionFor(project.path, connections)
+  const ProjectIcon = connection ? {ssh: Server, webdav: Cloud, s3: Database}[connection.kind] : project.isGitRepo ? FolderGit2 : Folder
+  const title = connection ? locationLabel(project.path, connections) : project.name === project.path.split("/").pop()
     ? project.path
     : `${project.name}\n${project.path}`
 
@@ -226,6 +231,7 @@ export function Sidebar() {
   const [renaming, setRenaming] = useState<Project | null>(null)
   const [renameInput, setRenameInput] = useState("")
   const [renameSaving, setRenameSaving] = useState(false)
+  const [dialog, setDialog] = useState(false)
   const [adding, setAdding] = useState(false)
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -314,15 +320,16 @@ export function Sidebar() {
         <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight @max-[210px]/pane:sr-only">FS Explorer</span>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={handleAdd}>
+            <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setDialog(true)}>
               <Plus />
               <span className="sr-only">添加项目</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>添加项目（本地目录）</TooltipContent>
+          <TooltipContent>添加项目</TooltipContent>
         </Tooltip>
       </div>
 
+      {dialog && <ConnectionDialog onLocal={handleAdd} close={() => setDialog(false)} />}
       <div className="px-4 pt-1 pb-2 @max-[170px]/pane:px-2 text-xs font-medium tracking-[0.03em] text-muted-foreground">
         项目 · {projects.length}
       </div>
