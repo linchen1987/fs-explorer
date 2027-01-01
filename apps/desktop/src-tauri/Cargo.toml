@@ -65,3 +65,11 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Keep local installs independent of release artifacts and skip cross-crate LTO.
+[profile.local]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true
+opt-level = 2

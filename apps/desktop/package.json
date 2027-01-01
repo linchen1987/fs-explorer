@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:build:app": "pnpm build && tauri build --bundles app -c '{\"build\":{\"beforeBuildCommand\":\"\"}}'",
+    "tauri:build:local": "tauri build --bundles app -- --profile local",
     "check": "tsc --noEmit",
     "test": "vitest run"
   },

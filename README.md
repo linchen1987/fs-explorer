@@ -164,6 +164,8 @@ make install          # 同 pnpm install:local
 make refresh          # macOS：安装后自动退出并重新打开应用
 ```
 
+`make install` 和 `make refresh` 共用 Cargo 的 `local` 配置，首次构建会单独编译依赖，后续可复用 `target/local` 下的增量编译产物。每次仍会执行前端类型检查和构建。`pnpm build:app` 继续使用正式发布配置。
+
 `make refresh` 仅支持从 macOS 外部 Terminal 执行，**请勿在 FS Explorer 内嵌终端中运行**。命令会结束旧进程、等待退出完成，再启动新实例，无需 Apple Events 权限或后台辅助进程。该操作会强制结束旧进程，**未保存的修改可能丢失**，执行前请先保存文件。
 
 > macOS 开发模式的 Dock 图标在 Rust 编译时内嵌。修改图标后需要完全退出并重新执行 `pnpm dev:app`，仅刷新前端不会更新 Dock。原始 Git 图标保留在 `apps/desktop/src/assets/legacy-git.svg`。
